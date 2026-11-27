@@ -58,6 +58,8 @@ struct BusinessDTO: Decodable {
     let folderServerIDs: [String]
     /// The private lock (`is_private`); a missing or malformed value reads as locked.
     let isPrivate: Bool
+    /// `content_kind`; a missing, null or unknown value reads as nil.
+    let contentKind: ContentKind?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, description, website, email, tags, price, site, published
@@ -65,6 +67,7 @@ struct BusinessDTO: Decodable {
         case folderIDs = "folder_ids"
         case ogImage = "og_image"
         case isPrivate = "is_private"
+        case contentKind = "content_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -81,6 +84,7 @@ struct BusinessDTO: Decodable {
         site = (try? c.decode(String.self, forKey: .site)) ?? ""
         published = (try? c.decode(String.self, forKey: .published)) ?? ""
         isPrivate = (try? c.decode(Bool.self, forKey: .isPrivate)) ?? true
+        contentKind = ContentKind(apiValue: try? c.decode(String.self, forKey: .contentKind))
         if let ids = try? c.decode([FlexibleID].self, forKey: .folderIDs) {
             folderServerIDs = ids.map(\.value).filter { !$0.isEmpty }
         } else {
@@ -116,7 +120,8 @@ struct BusinessDTO: Decodable {
             syncStatus: .synced,
             serverID: serverID,
             folderServerIDs: folderServerIDs,
-            isPrivate: isPrivate
+            isPrivate: isPrivate,
+            contentKind: contentKind
         )
     }
 }
@@ -142,12 +147,33 @@ struct BusinessRequest: Encodable {
     let site: String?
     let published: String?
     let isPrivate: Bool
+    /// Always sent: nil is sent as null, which clears the kind on the server.
+    let contentKind: ContentKind?
 
     enum CodingKeys: String, CodingKey {
         case title, description, website, email, tags, price, site, published
         case folderID = "folder_id"
         case ogImage = "og_image"
         case isPrivate = "is_private"
+        case contentKind = "content_kind"
+    }
+
+    /// Same keys as the synthesized encoder (nil optionals are omitted), plus
+    /// `content_kind`, which is written as null when not set.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(description, forKey: .description)
+        try c.encode(website, forKey: .website)
+        try c.encode(email, forKey: .email)
+        try c.encode(tags, forKey: .tags)
+        try c.encodeIfPresent(folderID, forKey: .folderID)
+        try c.encodeIfPresent(ogImage, forKey: .ogImage)
+        try c.encodeIfPresent(price, forKey: .price)
+        try c.encodeIfPresent(site, forKey: .site)
+        try c.encodeIfPresent(published, forKey: .published)
+        try c.encode(isPrivate, forKey: .isPrivate)
+        try c.encode(contentKind, forKey: .contentKind)
     }
 
     /// `price` overrides the card's own price (the clip draft passes its edited one).
@@ -159,6 +185,7 @@ struct BusinessRequest: Encodable {
         site = card.site.isEmpty ? nil : card.site
         published = card.published.isEmpty ? nil : card.published
         isPrivate = card.isPrivate
+        contentKind = card.contentKind
         title = card.title
         description = card.description
         website = card.content

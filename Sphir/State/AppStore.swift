@@ -116,7 +116,8 @@ final class AppStore: ObservableObject {
         type: CardType,
         source: CardSource,
         collectionID: UUID? = nil,
-        imageData: Data? = nil
+        imageData: Data? = nil,
+        contentKind: ContentKind? = nil
     ) -> Card {
         let tags = tagsText
             .split(separator: ",")
@@ -131,7 +132,8 @@ final class AppStore: ObservableObject {
             sourceApp: source.mappedSourceApp,
             imageData: imageData,
             tags: tags,
-            collectionID: resolveCollectionID(collectionID)
+            collectionID: resolveCollectionID(collectionID),
+            contentKind: contentKind
         )
         insert(card)
         save()
@@ -143,7 +145,8 @@ final class AppStore: ObservableObject {
     /// A card the user wrote themselves ("Write your own").
     @discardableResult
     func addOwnCard(title: String, description: String, content: String, tagsText: String,
-                    collectionID: UUID? = nil, isPrivate: Bool = true) -> Card {
+                    collectionID: UUID? = nil, isPrivate: Bool = true,
+                    contentKind: ContentKind? = nil) -> Card {
         let tags = tagsText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -156,7 +159,8 @@ final class AppStore: ObservableObject {
             sourceApp: .own,
             tags: tags,
             collectionID: resolveCollectionID(collectionID),
-            isPrivate: isPrivate
+            isPrivate: isPrivate,
+            contentKind: contentKind
         )
         insert(card)
         save()
@@ -174,7 +178,8 @@ final class AppStore: ObservableObject {
             urlString: payload.urlString ?? "", bodyText: payload.bodyText ?? "",
             imageData: payload.imageData, collectionID: payload.collectionID, createdAt: Date(),
             tags: payload.tags, cardTypeRaw: payload.cardTypeRaw, price: payload.price,
-            site: payload.site, published: payload.published, imageURL: payload.imageURL)
+            site: payload.site, published: payload.published, imageURL: payload.imageURL,
+            contentKindRaw: payload.contentKindRaw)
         let card = Self.card(fromShared: dto, collectionID: resolveCollectionID(payload.collectionID))
         insert(card)
         save()
@@ -184,13 +189,15 @@ final class AppStore: ObservableObject {
     }
 
     @discardableResult
-    func addScreenshotCard(title: String, content: String, imageData: Data?, collectionID: UUID? = nil) -> Card {
+    func addScreenshotCard(title: String, content: String, imageData: Data?, collectionID: UUID? = nil,
+                           contentKind: ContentKind? = nil) -> Card {
         addImageCard(
             title: title.isEmpty ? "Screenshot" : title,
             content: content,
             imageData: imageData,
             sourceApp: .screenshot,
-            collectionID: collectionID
+            collectionID: collectionID,
+            contentKind: contentKind
         )
     }
 
@@ -211,7 +218,8 @@ final class AppStore: ObservableObject {
         content: String,
         imageData: Data?,
         sourceApp: SourceApp,
-        collectionID: UUID?
+        collectionID: UUID?,
+        contentKind: ContentKind? = nil
     ) -> Card {
         let card = Card(
             title: title,
@@ -219,7 +227,8 @@ final class AppStore: ObservableObject {
             cardType: .text,
             sourceApp: sourceApp,
             imageData: imageData,
-            collectionID: resolveCollectionID(collectionID)
+            collectionID: resolveCollectionID(collectionID),
+            contentKind: contentKind
         )
         insert(card)
         save()
@@ -238,6 +247,7 @@ final class AppStore: ObservableObject {
         object.setValue(card.content, forKey: "content")
         object.setValue(encodeTags(card.tags), forKey: "tagsJSON")
         object.setValue(card.isPrivate, forKey: "isPrivate")
+        object.setValue(card.contentKind?.rawValue, forKey: "contentKind")
         if imageChange != .unchanged {
             object.setValue(card.imageURL, forKey: "imageURL")
             object.setValue(card.imageData, forKey: "imageData")
@@ -670,7 +680,8 @@ final class AppStore: ObservableObject {
             site: dto.site ?? "",
             published: dto.published ?? "",
             tags: dto.tags ?? [],
-            collectionID: collectionID
+            collectionID: collectionID,
+            contentKind: ContentKind(apiValue: dto.contentKindRaw)
         )
     }
 
@@ -735,6 +746,7 @@ final class AppStore: ObservableObject {
                 existingObject.setValue(dto.site, forKey: "site")
                 existingObject.setValue(dto.published, forKey: "published")
                 existingObject.setValue(dto.isPrivate, forKey: "isPrivate")
+                existingObject.setValue(dto.contentKind?.rawValue, forKey: "contentKind")
                 existingObject.setValue(encodeTags(dto.folderServerIDs), forKey: "folderIDsJSON")
                 existingObject.setValue(dto.imageURL, forKey: "imageURL")
                 
@@ -853,6 +865,7 @@ final class AppStore: ObservableObject {
         object.setValue(card.published, forKey: "published")
         object.setValue(encodeTags(card.folderServerIDs), forKey: "folderIDsJSON")
         object.setValue(card.isPrivate, forKey: "isPrivate")
+        object.setValue(card.contentKind?.rawValue, forKey: "contentKind")
     }
 
     private func save() {
@@ -913,7 +926,8 @@ final class AppStore: ObservableObject {
             collectionID: object.value(forKey: "collectionID") as? UUID,
             serverID: object.value(forKey: "serverID") as? String,
             folderServerIDs: decodeTags(object.value(forKey: "folderIDsJSON") as? String),
-            isPrivate: object.value(forKey: "isPrivate") as? Bool ?? true
+            isPrivate: object.value(forKey: "isPrivate") as? Bool ?? true,
+            contentKind: ContentKind(apiValue: object.value(forKey: "contentKind") as? String)
         )
     }
 

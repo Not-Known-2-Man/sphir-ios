@@ -20,6 +20,7 @@ struct DashboardView: View {
     @EnvironmentObject private var session: AuthSession
     @State private var selectedTab: DashboardTab = .collections
     @State private var searchText: String = ""
+    @State private var kindFilter: ContentKind?
     @State private var showCollectionFlow = false
     @State private var showSettings = false
     @State private var showNotifications = false
@@ -341,7 +342,8 @@ struct DashboardView: View {
         }
     }
 
-    private var matchingCards: [Card] {
+    /// Cards matching the search text, before the kind filter.
+    private var textMatchedCards: [Card] {
         guard isSearching else { return [] }
         return appStore.cards
             .filter {
@@ -351,6 +353,14 @@ struct DashboardView: View {
                     || $0.tags.contains { $0.localizedCaseInsensitiveContains(trimmedQuery) }
             }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var kindsPresent: [ContentKind] { ContentKindFilter.kinds(in: textMatchedCards) }
+
+    /// The kind filter combined with the search text; a kind none of the
+    /// matches has falls back to All.
+    private var matchingCards: [Card] {
+        ContentKindFilter.apply(textMatchedCards, kind: kindFilter.flatMap { kindsPresent.contains($0) ? $0 : nil })
     }
 
     private var collectionsContent: some View {
@@ -412,6 +422,8 @@ struct DashboardView: View {
             Text("Cards")
                 .font(SphirFont.body(14, weight: .semibold))
                 .foregroundColor(SphirColor.mutedText)
+
+            ContentKindFilterBar(kinds: kindsPresent, selection: $kindFilter)
 
             ForEach(matchingCards) { card in
                 NavigationLink(value: card) {

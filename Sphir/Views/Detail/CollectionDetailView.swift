@@ -13,8 +13,14 @@ struct CollectionDetailView: View {
 
     @EnvironmentObject private var appStore: AppStore
     @Environment(\.dismiss) private var dismiss
+    @State private var kindFilter: ContentKind?
 
     private var cards: [Card] { appStore.cards(in: collection.id) }
+    private var kindsPresent: [ContentKind] { ContentKindFilter.kinds(in: cards) }
+    /// A kind no card has any more (e.g. after an edit) falls back to All.
+    private var shownCards: [Card] {
+        ContentKindFilter.apply(cards, kind: kindFilter.flatMap { kindsPresent.contains($0) ? $0 : nil })
+    }
 
     private let columns: [GridItem] = [
         GridItem(.flexible(), spacing: 14, alignment: .top),
@@ -36,8 +42,10 @@ struct CollectionDetailView: View {
                             message: "Add one with “+ Card”, or share a link to Sphir."
                         )
                     } else {
+                        ContentKindFilterBar(kinds: kindsPresent, selection: $kindFilter)
+
                         LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(cards) { card in
+                            ForEach(shownCards) { card in
                                 NavigationLink(value: card) {
                                     CardTileView(card: card)
                                 }
@@ -114,6 +122,8 @@ struct CardTileView: View {
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+
+                ContentKindBadge(kind: card.contentKind)
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)
@@ -194,6 +204,8 @@ struct CardRowView: View {
                         .lineLimit(1)
                     if card.isPrivate { CardLockBadge() }
                 }
+
+                ContentKindBadge(kind: card.contentKind)
 
                 if !card.description.isEmpty {
                     Text(card.description)

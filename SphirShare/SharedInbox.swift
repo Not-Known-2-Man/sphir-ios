@@ -55,6 +55,8 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
     let published: String?
     /// Cover image URL of a queued clip.
     let imageURL: String?
+    /// ContentKind raw value of a queued clip. Optional so cards queued by an older build still decode.
+    let contentKindRaw: String?
 
     init(
         id: UUID,
@@ -71,7 +73,8 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
         price: String? = nil,
         site: String? = nil,
         published: String? = nil,
-        imageURL: String? = nil
+        imageURL: String? = nil,
+        contentKindRaw: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -88,6 +91,7 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
         self.site = site
         self.published = published
         self.imageURL = imageURL
+        self.contentKindRaw = contentKindRaw
     }
 }
 
@@ -154,7 +158,8 @@ enum SharedInbox {
                 price: old.price,
                 site: old.site,
                 published: old.published,
-                imageURL: old.imageURL
+                imageURL: old.imageURL,
+                contentKindRaw: old.contentKindRaw
             )
             pending[idx] = updated
             guard let data = try? JSONEncoder().encode(pending) else { return }

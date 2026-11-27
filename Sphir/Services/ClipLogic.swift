@@ -36,6 +36,7 @@ struct SharePayload {
     var site: String? = nil
     var published: String? = nil
     var imageURL: String? = nil
+    var contentKindRaw: String? = nil
 }
 
 // MARK: - Safari preprocessing result
@@ -105,6 +106,8 @@ struct ClipDraft: Equatable {
     var price: String
     var site: String
     var published: String
+    /// What the content is; the AI's pick from the preview, changeable before saving.
+    var contentKind: ContentKind?
 
     init(preview: LinkPreview, fallbackURL: String) {
         // The stored card (already on Sphir) only fills what the page lacks.
@@ -118,6 +121,7 @@ struct ClipDraft: Equatable {
         price = preview.price.isEmpty ? (stored?.price ?? "") : preview.price
         site = preview.site.isEmpty ? (Self.host(of: url) ?? "") : preview.site
         published = preview.published
+        contentKind = preview.contentKind
     }
 
     /// On-device fallback (not signed in, offline, API error): type from domain
@@ -132,6 +136,7 @@ struct ClipDraft: Equatable {
         price = ""
         site = Self.host(of: fallbackURL) ?? ""
         published = ""
+        contentKind = nil
     }
 
     var typeLabel: String { CardType.label(for: type, url: url) }
@@ -145,7 +150,7 @@ struct ClipDraft: Equatable {
         Card(title: title.isEmpty ? (site.isEmpty ? "Untitled" : site) : title,
              description: description, content: url, cardType: type, sourceApp: .safari,
              imageURL: imageURL, price: price, site: site, published: published,
-             tags: tags, collectionID: collectionID)
+             tags: tags, collectionID: collectionID, contentKind: contentKind)
     }
 
     /// What goes to the offline queue when the card cannot be created online.
@@ -154,7 +159,8 @@ struct ClipDraft: Equatable {
                      urlString: url, bodyText: nil, imageData: imageData, tags: tags,
                      cardTypeRaw: type.rawValue, price: price.isEmpty ? nil : price,
                      site: site.isEmpty ? nil : site,
-                     published: published.isEmpty ? nil : published, imageURL: imageURL)
+                     published: published.isEmpty ? nil : published, imageURL: imageURL,
+                     contentKindRaw: contentKind?.rawValue)
     }
 
     func request(folderServerID: String?) -> BusinessRequest {

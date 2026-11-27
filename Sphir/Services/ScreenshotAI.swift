@@ -14,6 +14,8 @@ struct ScreenshotAIResponse: Decodable, Equatable {
     var price: String
     var type: String?
     var suggestedCollectionID: String?
+    /// The AI's kind (`content_kind`); nil when missing, null or unknown.
+    var contentKind: ContentKind?
 
     init(
         ai: Bool = false,
@@ -21,7 +23,8 @@ struct ScreenshotAIResponse: Decodable, Equatable {
         description: String = "",
         price: String = "",
         type: String? = nil,
-        suggestedCollectionID: String? = nil
+        suggestedCollectionID: String? = nil,
+        contentKind: ContentKind? = nil
     ) {
         self.ai = ai
         self.title = title
@@ -29,11 +32,13 @@ struct ScreenshotAIResponse: Decodable, Equatable {
         self.price = price
         self.type = type
         self.suggestedCollectionID = suggestedCollectionID
+        self.contentKind = contentKind
     }
 
     private enum CodingKeys: String, CodingKey {
         case ai, title, description, price, type
         case suggestedCollectionID = "suggested_collection_id"
+        case contentKind = "content_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +47,7 @@ struct ScreenshotAIResponse: Decodable, Equatable {
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
         description = (try? c.decode(String.self, forKey: .description)) ?? ""
         price = (try? c.decode(String.self, forKey: .price)) ?? ""
+        contentKind = ContentKind(apiValue: try? c.decode(String.self, forKey: .contentKind))
         if let t = try? c.decode(String.self, forKey: .type), !t.isEmpty {
             type = t
         } else {
@@ -62,6 +68,7 @@ enum ScreenshotAI {
         let title: String
         let content: String
         let selectedCollectionID: UUID?
+        let contentKind: ContentKind?
         let showAILabel: Bool
     }
 
@@ -73,6 +80,7 @@ enum ScreenshotAI {
         ocrTitle: String,
         ocrContent: String,
         currentCollectionID: UUID?,
+        currentContentKind: ContentKind? = nil,
         response: ScreenshotAIResponse,
         collections: [Collection]
     ) -> MergeResult {
@@ -81,6 +89,7 @@ enum ScreenshotAI {
                 title: currentTitle,
                 content: currentContent,
                 selectedCollectionID: currentCollectionID,
+                contentKind: currentContentKind,
                 showAILabel: false
             )
         }
@@ -114,6 +123,8 @@ enum ScreenshotAI {
             title: nextTitle,
             content: nextContent,
             selectedCollectionID: nextCollectionID,
+            // The AI only fills the kind while the user has not picked one.
+            contentKind: currentContentKind ?? response.contentKind,
             showAILabel: true
         )
     }

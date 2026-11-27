@@ -29,6 +29,7 @@ struct ScreenshotCardView: View {
     @State private var showSuccess = false
     @State private var selectedCollectionID: UUID?
     @State private var didStart = false
+    @State private var contentKind: ContentKind?
 
     private var selectedCollection: Collection? {
         appStore.collections.first { $0.id == selectedCollectionID }
@@ -84,6 +85,8 @@ struct ScreenshotCardView: View {
                                         .textFieldStyle(.plain)
                                         .lineLimit(4...12)
                                 }
+                                ContentKindPicker(kind: $contentKind)
+
                                 collectionPicker
                             }
                         }
@@ -189,12 +192,14 @@ struct ScreenshotCardView: View {
                 ocrTitle: ocrTitle,
                 ocrContent: ocrText,
                 currentCollectionID: selectedCollectionID,
+                currentContentKind: contentKind,
                 response: response,
                 collections: appStore.collections
             )
             title = merged.title
             content = merged.content
             selectedCollectionID = merged.selectedCollectionID
+            contentKind = merged.contentKind
             showAILabel = merged.showAILabel
         } catch {
             // Keep OCR result silently when the AI call fails.
@@ -206,7 +211,8 @@ struct ScreenshotCardView: View {
             title: title,
             content: content,
             imageData: imageData,
-            collectionID: selectedCollectionID
+            collectionID: selectedCollectionID,
+            contentKind: contentKind
         )
         showSuccess = true
     }

@@ -501,6 +501,8 @@ private struct PreviewCardView: View {
                 .foregroundColor(ShareColor.textPrimary)
                 .lineLimit(1...6)
 
+            kindPicker
+
             if !model.draft.sourceLine.isEmpty || !model.draft.tags.isEmpty {
                 Divider().overlay(ShareColor.border)
             }
@@ -538,6 +540,32 @@ private struct PreviewCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color.white))
         .shadow(color: Color.black.opacity(0.08), radius: 10, y: 4)
+    }
+
+    /// What the content is: the AI's pick, changeable here; "None" clears it.
+    private var kindPicker: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.grid.2x2").font(.system(size: 14)).frame(width: 18)
+            Text("Content kind").font(ShareFont.body(14, weight: .semibold))
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Content kind", selection: $model.draft.contentKind) {
+                    Text("None").tag(ContentKind?.none)
+                    ForEach(ContentKind.allCases, id: \.self) { kind in
+                        Text(kind.title).tag(ContentKind?.some(kind))
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(model.draft.contentKind?.title ?? String(localized: "None"))
+                        .font(ShareFont.body(14))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 11))
+                }
+                .foregroundColor(ShareColor.mutedText)
+            }
+            .accessibilityIdentifier("clipContentKind")
+        }
+        .foregroundColor(ShareColor.textPrimary)
     }
 
     private var hasImage: Bool { model.coverData != nil || model.draft.imageURL != nil }
