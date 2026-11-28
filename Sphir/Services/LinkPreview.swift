@@ -51,6 +51,8 @@ struct LinkPreview: Decodable, Equatable {
     var ai = false
     /// The user's own collection the AI suggests (server folder id).
     var suggestedCollectionID: String?
+    /// The stored or AI-chosen kind (`content_kind`); nil when missing, null or unknown.
+    var contentKind: ContentKind?
 
     init(url: String = "", title: String = "", description: String = "", image: String = "",
          type: String = "link", tags: [String] = [], price: String = "",
@@ -63,6 +65,7 @@ struct LinkPreview: Decodable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case url, title, description, image, type, tags, price, site, published
         case alreadyOnSphir = "already_on_sphir", ai, suggestedCollectionID = "suggested_collection_id"
+        case contentKind = "content_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -81,6 +84,7 @@ struct LinkPreview: Decodable, Equatable {
         let saved = try? c.decode(AlreadyOnSphir.self, forKey: .alreadyOnSphir)
         alreadyOnSphir = (saved?.count ?? 0) > 0 ? saved : nil
         ai = (try? c.decode(Bool.self, forKey: .ai)) ?? false
+        contentKind = ContentKind(apiValue: try? c.decode(String.self, forKey: .contentKind))
         if let id = try? c.decode(Int.self, forKey: .suggestedCollectionID) {
             suggestedCollectionID = String(id)
         } else if let id = try? c.decode(String.self, forKey: .suggestedCollectionID), !id.isEmpty {

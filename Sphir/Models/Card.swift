@@ -55,6 +55,8 @@ struct Card: Identifiable, Hashable {
     /// The private lock: hides the card from other people even inside a public
     /// collection. New cards start locked.
     var isPrivate: Bool
+    /// What the content is (Book, Podcast, ...); nil when not set.
+    var contentKind: ContentKind?
 
     init(
         id: UUID = UUID(),
@@ -74,7 +76,8 @@ struct Card: Identifiable, Hashable {
         collectionID: UUID? = nil,
         serverID: String? = nil,
         folderServerIDs: [String] = [],
-        isPrivate: Bool = true
+        isPrivate: Bool = true,
+        contentKind: ContentKind? = nil
     ) {
         self.id = id
         self.title = title
@@ -94,6 +97,7 @@ struct Card: Identifiable, Hashable {
         self.serverID = serverID
         self.folderServerIDs = folderServerIDs
         self.isPrivate = isPrivate
+        self.contentKind = contentKind
     }
 
     /// True when the card is filed in the collection: as its primary (local id)

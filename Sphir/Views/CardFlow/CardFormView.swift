@@ -22,6 +22,7 @@ struct CardFormView: View {
     @State private var newCollectionName = ""
     /// New cards start locked.
     @State private var isPrivate = true
+    @State private var contentKind: ContentKind?
 
     /// "New collection": create it locally (pushed by the normal sync), select
     /// it, and keep every typed field.
@@ -54,7 +55,8 @@ struct CardFormView: View {
             content: bodyText,
             tagsText: tags,
             collectionID: selectedCollectionID ?? appStore.collections.first?.id,
-            isPrivate: isPrivate
+            isPrivate: isPrivate,
+            contentKind: contentKind
         )
         showSuccess = true
     }
@@ -95,6 +97,8 @@ struct CardFormView: View {
                         }
 
                         collectionPicker
+
+                        ContentKindPicker(kind: $contentKind)
 
                         PrivateCardToggle(isPrivate: $isPrivate)
                     }

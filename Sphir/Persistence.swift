@@ -119,7 +119,9 @@ final class PersistenceController {
             attribute("published", .stringAttributeType),
             attribute("folderIDsJSON", .stringAttributeType),
             // Added later: optional, so the store migrates automatically; a row without it reads as locked.
-            attribute("isPrivate", .booleanAttributeType)
+            attribute("isPrivate", .booleanAttributeType),
+            // Added later: optional, so the store migrates automatically; a row without it has no kind.
+            attribute("contentKind", .stringAttributeType)
         ]
 
         model.entities = [collection, card]
