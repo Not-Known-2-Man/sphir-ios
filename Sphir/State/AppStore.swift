@@ -202,13 +202,15 @@ final class AppStore: ObservableObject {
     }
 
     @discardableResult
-    func addPhotoCard(title: String, content: String, imageData: Data?, collectionID: UUID? = nil) -> Card {
+    func addPhotoCard(title: String, content: String, imageData: Data?, collectionID: UUID? = nil,
+                      contentKind: ContentKind? = nil) -> Card {
         addImageCard(
             title: title.isEmpty ? "Photo" : title,
             content: content,
             imageData: imageData,
             sourceApp: .photos,
-            collectionID: collectionID
+            collectionID: collectionID,
+            contentKind: contentKind
         )
     }
 

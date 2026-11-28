@@ -125,10 +125,16 @@ struct ContentKindTests {
         #expect(try decode(#"{"ai":true}"#).contentKind == nil)
     }
 
-    private func merge(current: ContentKind?, response: ScreenshotAIResponse) -> ScreenshotAI.MergeResult {
+    private func merge(current: ContentKind?, picked: Bool = false, response: ScreenshotAIResponse) -> ScreenshotAI.MergeResult {
         ScreenshotAI.merge(currentTitle: "t", currentContent: "c", ocrTitle: "t", ocrContent: "c",
-                           currentCollectionID: nil, currentContentKind: current,
+                           currentCollectionID: nil, currentContentKind: current, userPickedKind: picked,
                            response: response, collections: [])
+    }
+
+    @Test func mergeKeepsNoneWhenTheUserPickedNone() {
+        let r = ScreenshotAIResponse(ai: true, contentKind: .recipe)
+        #expect(merge(current: nil, picked: true, response: r).contentKind == nil)
+        #expect(merge(current: .book, picked: true, response: r).contentKind == .book)
     }
 
     @Test func mergeSetsKindWhenNoneIsPicked() {

@@ -30,6 +30,8 @@ struct ScreenshotCardView: View {
     @State private var selectedCollectionID: UUID?
     @State private var didStart = false
     @State private var contentKind: ContentKind?
+    /// True once the user touches the kind picker, so the AI answer no longer changes it.
+    @State private var userPickedKind = false
 
     private var selectedCollection: Collection? {
         appStore.collections.first { $0.id == selectedCollectionID }
@@ -85,7 +87,10 @@ struct ScreenshotCardView: View {
                                         .textFieldStyle(.plain)
                                         .lineLimit(4...12)
                                 }
-                                ContentKindPicker(kind: $contentKind)
+                                ContentKindPicker(kind: Binding(
+                                    get: { contentKind },
+                                    set: { contentKind = $0; userPickedKind = true }
+                                ))
 
                                 collectionPicker
                             }
@@ -193,6 +198,7 @@ struct ScreenshotCardView: View {
                 ocrContent: ocrText,
                 currentCollectionID: selectedCollectionID,
                 currentContentKind: contentKind,
+                userPickedKind: userPickedKind,
                 response: response,
                 collections: appStore.collections
             )
