@@ -22,6 +22,7 @@ struct PhotoCardView: View {
     @State private var cameraUnavailable = false
     @State private var showSuccess = false
     @State private var selectedCollectionID: UUID?
+    @State private var contentKind: ContentKind?
     @State private var didStart = false
 
     private var isCamera: Bool { flow.selectedSource == .camera }
@@ -60,6 +61,8 @@ struct PhotoCardView: View {
                                     .textFieldStyle(.plain)
                                     .lineLimit(3...10)
                             }
+                            ContentKindPicker(kind: $contentKind)
+
                             collectionPicker
                         }
                     }
@@ -157,7 +160,8 @@ struct PhotoCardView: View {
             title: title,
             content: content,
             imageData: imageData,
-            collectionID: selectedCollectionID
+            collectionID: selectedCollectionID,
+            contentKind: contentKind
         )
         showSuccess = true
     }

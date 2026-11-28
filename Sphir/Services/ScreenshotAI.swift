@@ -81,6 +81,7 @@ enum ScreenshotAI {
         ocrContent: String,
         currentCollectionID: UUID?,
         currentContentKind: ContentKind? = nil,
+        userPickedKind: Bool = false,
         response: ScreenshotAIResponse,
         collections: [Collection]
     ) -> MergeResult {
@@ -123,8 +124,9 @@ enum ScreenshotAI {
             title: nextTitle,
             content: nextContent,
             selectedCollectionID: nextCollectionID,
-            // The AI only fills the kind while the user has not picked one.
-            contentKind: currentContentKind ?? response.contentKind,
+            // The AI only fills the kind while the user has not touched the picker;
+            // an explicit "None" counts as a choice.
+            contentKind: userPickedKind ? currentContentKind : (currentContentKind ?? response.contentKind),
             showAILabel: true
         )
     }
