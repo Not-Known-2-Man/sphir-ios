@@ -26,7 +26,9 @@ struct CardDetailView: View {
     @State private var showReader = false
     @State private var showCollections = false
     @State private var showEdit = false
+    @State private var showRelatedPicker = false
     @StateObject private var shareCoordinator = ShareCoordinator()
+    @StateObject private var relatedCoordinator = RelatedCoordinator()
 
     init(card: Card) { navigated = card }
 
@@ -114,6 +116,18 @@ struct CardDetailView: View {
 
                     if canAddToCollections { addToCollectionsButton }
 
+                    if KeychainService.hasCredentials, let serverID = card.serverID, !serverID.isEmpty {
+                        RelatedSectionView(
+                            coordinator: relatedCoordinator,
+                            kind: .card,
+                            ownerServerID: serverID,
+                            title: "Related",
+                            emptyMessage: "No related items yet",
+                            showsLinkButton: true,
+                            onLinkTap: { showRelatedPicker = true }
+                        )
+                    }
+
                     metadata
                 }
                 .padding(.horizontal, 20)
@@ -132,6 +146,12 @@ struct CardDetailView: View {
         .sheet(isPresented: $showEdit) {
             EditCardView(card: card)
                 .environmentObject(appStore)
+        }
+        .sheet(isPresented: $showRelatedPicker) {
+            if let serverID = card.serverID, !serverID.isEmpty {
+                LinkRelatedSheet(card: card, cardServerID: serverID, coordinator: relatedCoordinator)
+                    .environmentObject(appStore)
+            }
         }
         .fullScreenCover(isPresented: $showReader) {
             if let webURL {

@@ -14,6 +14,7 @@ struct CollectionDetailView: View {
     @EnvironmentObject private var appStore: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var kindFilter: ContentKind?
+    @StateObject private var relatedCoordinator = RelatedCoordinator()
 
     private var cards: [Card] { appStore.cards(in: collection.id) }
     private var kindsPresent: [ContentKind] { ContentKindFilter.kinds(in: cards) }
@@ -53,6 +54,16 @@ struct CollectionDetailView: View {
                                 .cardActions(card)
                             }
                         }
+                    }
+
+                    if KeychainService.hasCredentials, let serverID = collection.serverID, !serverID.isEmpty {
+                        RelatedSectionView(
+                            coordinator: relatedCoordinator,
+                            kind: .collection,
+                            ownerServerID: serverID,
+                            title: "Related cards",
+                            emptyMessage: "No related cards yet"
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
