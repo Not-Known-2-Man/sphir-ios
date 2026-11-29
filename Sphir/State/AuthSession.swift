@@ -23,6 +23,7 @@ final class AuthSession: ObservableObject {
     @Published private(set) var isGuest: Bool
     @Published private(set) var userName: String
     @Published private(set) var userEmail: String
+    @Published private(set) var username: String?
     /// Whether the user has completed onboarding (persists across sign-out).
     @Published private(set) var hasSeenOnboarding: Bool
 
@@ -32,10 +33,12 @@ final class AuthSession: ObservableObject {
     typealias SignInRequest = (_ email: String, _ password: String) async throws -> SignInResponse
     typealias SignOutRequest = () async -> Void
     typealias CredentialSaver = (SignInResponse) -> Void
+    typealias MeRequest = () async throws -> CurrentUser
 
     private let isMock: Bool
     private let nameKey = "auth.userName"
     private let emailKey = "auth.userEmail"
+    private let usernameKey = "auth.username"
     private let onboardingKey = "onboarding.hasSeen"
     private let ownerKey = "auth.dataOwner"
     /// Owner of data from an install that never cached its email: matches no
@@ -49,12 +52,14 @@ final class AuthSession: ObservableObject {
     private let signInRequest: SignInRequest
     private let signOutRequest: SignOutRequest
     private let saveCredentials: CredentialSaver
+    private let meRequest: MeRequest
     private let unsyncedItemCount: () -> Int
 
     init(
         isLoggedIn: Bool? = nil,
         userName: String? = nil,
         userEmail: String? = nil,
+        username: String? = nil,
         isMock: Bool? = nil,
         deleteAccountRequest: @escaping DeleteAccountRequest = { password in
             try await AuthAPIService.deleteAccount(password: password)
@@ -75,10 +80,14 @@ final class AuthSession: ObservableObject {
         saveCredentials: @escaping CredentialSaver = { response in
             KeychainService.saveCredentials(accessToken: response.token, uid: response.uid, client: response.client)
         },
+        meRequest: @escaping MeRequest = {
+            try await FollowService.me()
+        },
         unsyncedItemCount: @escaping () -> Int = { 0 },
         defaults: UserDefaults = .standard
     ) {
         self.saveCredentials = saveCredentials
+        self.meRequest = meRequest
         self.unsyncedItemCount = unsyncedItemCount
         self.defaults = defaults
         self.signInRequest = signInRequest
@@ -96,6 +105,7 @@ final class AuthSession: ObservableObject {
             self.isLoggedIn = isLoggedIn ?? false
             self.userName = userName ?? ""
             self.userEmail = userEmail ?? ""
+            self.username = Self.normalizedOptionalUsername(username)
             self.hasSeenOnboarding = !forceOnboarding
             if !explicitMock { recordOwnerIfMissing() }
             return
@@ -106,6 +116,7 @@ final class AuthSession: ObservableObject {
             self.isLoggedIn = false
             self.userName = ""
             self.userEmail = ""
+            self.username = nil
             self.hasSeenOnboarding = !forceOnboarding
             return
         }
@@ -114,6 +125,7 @@ final class AuthSession: ObservableObject {
             self.isLoggedIn = true
             self.userName = "Alex"
             self.userEmail = "alex@sphir.app"
+            self.username = "alex"
             self.hasSeenOnboarding = !forceOnboarding
             return
         }
@@ -122,6 +134,7 @@ final class AuthSession: ObservableObject {
         self.isLoggedIn = isLoggedIn ?? KeychainService.hasCredentials
         self.userName = userName ?? (defaults.string(forKey: nameKey) ?? "")
         self.userEmail = userEmail ?? (defaults.string(forKey: emailKey) ?? "")
+        self.username = Self.normalizedOptionalUsername(username ?? defaults.string(forKey: usernameKey))
         self.hasSeenOnboarding = defaults.bool(forKey: onboardingKey)
 
         // Installs from before owner tracking: the cached account owns the data.
@@ -154,6 +167,7 @@ final class AuthSession: ObservableObject {
             .joined(separator: " ")
         userName = name.isEmpty ? Self.name(fromEmail: email) : name
         userEmail = email
+        username = Self.normalizedOptionalUsername(response.username)
         // Another account's data must be gone before the UI (and sync) can see
         // it, and before the new token is stored: sync runs only with a token.
         let owner = Self.normalized(email)
@@ -189,6 +203,7 @@ final class AuthSession: ObservableObject {
     func continueAsGuest() async throws {
         guard !isMock else {
             userName = "Guest"
+            username = nil
             isLoggedIn = true
             isGuest = true
             return
@@ -196,9 +211,39 @@ final class AuthSession: ObservableObject {
         try await AuthAPIService.continueAsGuest()
         userName = "Guest"
         userEmail = ""
+        username = nil
+        defaults.removeObject(forKey: usernameKey)
         isLoggedIn = true
         isGuest = true
         // Guest session is not persisted to Keychain — next launch shows AuthView again.
+    }
+
+    /// Update the cached username after a successful PUT /users/me/username.
+    func updateUsername(_ newUsername: String) {
+        let normalized = Self.normalizedOptionalUsername(newUsername)
+        username = normalized
+        if let normalized {
+            defaults.set(normalized, forKey: usernameKey)
+        } else {
+            defaults.removeObject(forKey: usernameKey)
+        }
+    }
+
+    /// Refresh the current user's @username from GET /users/me (signed-in non-guest only).
+    func refreshUsername() async {
+        guard isLoggedIn, !isGuest, !isMock else { return }
+        do {
+            let current = try await meRequest()
+            let normalized = Self.normalizedOptionalUsername(current.username)
+            username = normalized
+            if let normalized {
+                defaults.set(normalized, forKey: usernameKey)
+            } else {
+                defaults.removeObject(forKey: usernameKey)
+            }
+        } catch {
+            // Keep cached username on transient/offline failure.
+        }
     }
 
     func signOut() async {
@@ -265,14 +310,21 @@ final class AuthSession: ObservableObject {
         isGuest = false
         userName = ""
         userEmail = ""
+        username = nil
         clearKeychain()
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
+        defaults.removeObject(forKey: usernameKey)
     }
 
     private func cacheProfile() {
         defaults.set(userName, forKey: nameKey)
         defaults.set(userEmail, forKey: emailKey)
+        if let username {
+            defaults.set(username, forKey: usernameKey)
+        } else {
+            defaults.removeObject(forKey: usernameKey)
+        }
     }
 
     // MARK: - Mock (UITEST)
@@ -302,6 +354,12 @@ final class AuthSession: ObservableObject {
 
     private static func normalized(_ email: String) -> String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func normalizedOptionalUsername(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func name(fromEmail email: String) -> String {

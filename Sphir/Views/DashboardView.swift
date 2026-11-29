@@ -101,6 +101,7 @@ struct DashboardView: View {
         // Notifications.
         .sheet(isPresented: $showNotifications) {
             NotificationsView()
+                .environmentObject(session)
         }
         // First-launch onboarding (shown once, after login).
         .fullScreenCover(isPresented: $showOnboarding) {

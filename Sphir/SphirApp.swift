@@ -50,6 +50,7 @@ struct SphirApp: App {
             if newPhase == .active {
                 appStore.importPendingSharedCards()
                 Task { await appStore.syncFromAPI() }
+                Task { await session.refreshUsername() }
             }
         }
     }

@@ -17,16 +17,17 @@ private struct SignInRequest: Encodable {
     let password: String
 }
 
-/// Flat sign-in / sign-up response: { token, uid, client, first_name, last_name }
+/// Flat sign-in / sign-up response: { token, uid, client, first_name, last_name, username }
 private struct AuthResponse: Decodable {
     let token: String
     let uid: String
     let client: String?
     let firstName: String?
     let lastName: String?
+    let username: String?
 
     enum CodingKeys: String, CodingKey {
-        case token, uid, client
+        case token, uid, client, username
         case firstName = "first_name"
         case lastName  = "last_name"
     }
@@ -38,6 +39,23 @@ struct SignInResponse {
     let client: String?
     let firstName: String?
     let lastName: String?
+    let username: String?
+
+    init(
+        token: String,
+        uid: String,
+        client: String?,
+        firstName: String?,
+        lastName: String?,
+        username: String? = nil
+    ) {
+        self.token = token
+        self.uid = uid
+        self.client = client
+        self.firstName = firstName
+        self.lastName = lastName
+        self.username = username
+    }
 }
 
 private struct SignUpRequest: Encodable {
@@ -85,7 +103,8 @@ enum AuthAPIService {
             uid: auth.uid,
             client: auth.client,
             firstName: auth.firstName,
-            lastName: auth.lastName
+            lastName: auth.lastName,
+            username: auth.username
         )
     }
 

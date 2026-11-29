@@ -1,0 +1,475 @@
+//
+//  UserProfileView.swift
+//  Sphir
+//
+//  Remote user profile (by @username) and visible public/connections collections (S3, S4, S5).
+//
+
+import SwiftUI
+
+struct UserProfileView: View {
+    let username: String
+
+    @EnvironmentObject private var session: AuthSession
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var profile: UserProfile?
+    @State private var isLoading = false
+    @State private var isMutatingFollow = false
+    @State private var notFound = false
+    @State private var errorMessage: String?
+    @State private var showUnfollowConfirm = false
+    @State private var showSetUsernamePrompt = false
+    @State private var showSetUsernameSheet = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DetailTopBar(title: "Profile", backIdentifier: "userProfileBackButton") {
+                dismiss()
+            }
+
+            if isLoading && profile == nil {
+                Spacer()
+                ProgressView()
+                Spacer()
+            } else if notFound {
+                Spacer()
+                EmptyStateView(
+                    icon: "person.slash",
+                    title: "User not found",
+                    message: "This user doesn't exist or hasn't set a username yet."
+                )
+                Spacer()
+            } else if let profile {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        profileHeader(profile)
+                        collectionsSection(profile)
+                    }
+                    .padding(20)
+                }
+                .refreshable {
+                    await load()
+                }
+            } else {
+                Spacer()
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(SphirFont.body(14))
+                        .foregroundColor(.red)
+                        .padding(.horizontal, 20)
+                }
+                Spacer()
+            }
+        }
+        .background(SphirColor.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: username) {
+            await load()
+        }
+        .alert("Unfollow @\(profile?.username ?? username)?", isPresented: $showUnfollowConfirm) {
+            Button("Unfollow", role: .destructive) {
+                Task { await cancelOrUnfollow() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You will lose access to their connections-only collections.")
+        }
+        .alert("Set a username first", isPresented: $showSetUsernamePrompt) {
+            Button("Set username") {
+                showSetUsernameSheet = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You need an @username before you can find or follow people.")
+        }
+        .sheet(isPresented: $showSetUsernameSheet) {
+            SetUsernameSheet()
+                .environmentObject(session)
+        }
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(get: { errorMessage != nil && profile != nil }, set: { if !$0 { errorMessage = nil } })
+        ) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func profileHeader(_ profile: UserProfile) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                Circle()
+                    .fill(SphirColor.lightTaupe)
+                    .frame(width: 56, height: 56)
+                    .overlay(
+                        Text(String((profile.displayName.isEmpty ? profile.username : profile.displayName).first ?? "S").uppercased())
+                            .font(SphirFont.heading(24, weight: .bold))
+                            .foregroundColor(.white)
+                    )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(profile.displayName)
+                        .font(SphirFont.heading(20, weight: .bold))
+                        .foregroundColor(SphirColor.textPrimary)
+
+                    Text("@\(profile.username)")
+                        .font(SphirFont.body(14))
+                        .foregroundColor(SphirColor.mutedText)
+                }
+
+                Spacer()
+            }
+
+            HStack(spacing: 16) {
+                Text("\(profile.followersCount) followers")
+                    .font(SphirFont.body(13, weight: .semibold))
+                    .foregroundColor(SphirColor.textPrimary)
+
+                Text("\(profile.followingCount) following")
+                    .font(SphirFont.body(13, weight: .semibold))
+                    .foregroundColor(SphirColor.textPrimary)
+            }
+
+            if !session.isGuest && profile.followStatus != .selfProfile {
+                followButton(for: profile.followStatus)
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func followButton(for status: FollowStatus) -> some View {
+        Button {
+            handleFollowTap(status: status)
+        } label: {
+            HStack(spacing: 6) {
+                if isMutatingFollow {
+                    ProgressView()
+                        .tint(status == .none ? .white : SphirColor.textPrimary)
+                }
+                Text(followButtonTitle(for: status))
+                    .font(SphirFont.body(14, weight: .semibold))
+                    .foregroundColor(status == .none ? .white : SphirColor.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(status == .none ? SphirColor.taupe : SphirColor.cardBackgroundAlt)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(status == .none ? Color.clear : SphirColor.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isMutatingFollow)
+        .accessibilityIdentifier("profileFollowButton")
+    }
+
+    private func followButtonTitle(for status: FollowStatus) -> LocalizedStringKey {
+        switch status {
+        case .none:
+            return "Follow"
+        case .pending:
+            return "Requested"
+        case .approved:
+            return "Following"
+        case .selfProfile:
+            return "Following"
+        }
+    }
+
+    private func collectionsSection(_ profile: UserProfile) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Collections")
+                .font(SphirFont.heading(18, weight: .bold))
+                .foregroundColor(SphirColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+
+            if profile.collections.isEmpty {
+                EmptyStateView(
+                    icon: "rectangle.stack",
+                    title: "No visible collections",
+                    message: "Public and shared collections will appear here."
+                )
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(profile.collections) { collection in
+                        NavigationLink {
+                            PublicCollectionDetailView(username: profile.username, collection: collection)
+                        } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(collection.name)
+                                        .font(SphirFont.body(15, weight: .semibold))
+                                        .foregroundColor(SphirColor.textPrimary)
+                                        .lineLimit(1)
+
+                                    HStack(spacing: 8) {
+                                        PrivacyBadge(privacy: collection.privacy)
+                                        if let count = collection.cardCount {
+                                            Text(Collection.itemCountLabel(count))
+                                                .font(SphirFont.body(12))
+                                                .foregroundColor(SphirColor.mutedText)
+                                        }
+                                    }
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(SphirColor.mutedText)
+                            }
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleFollowTap(status: FollowStatus) {
+        switch status {
+        case .none:
+            guard session.username != nil else {
+                showSetUsernamePrompt = true
+                return
+            }
+            Task { await sendFollow() }
+        case .pending:
+            Task { await cancelOrUnfollow() }
+        case .approved:
+            showUnfollowConfirm = true
+        case .selfProfile:
+            break
+        }
+    }
+
+    private func load() async {
+        isLoading = true
+        notFound = false
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            profile = try await FollowService.profile(username)
+        } catch let error as FollowServiceError where error == .notFound {
+            profile = nil
+            notFound = true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func sendFollow() async {
+        guard !isMutatingFollow else { return }
+        isMutatingFollow = true
+        defer { isMutatingFollow = false }
+        do {
+            _ = try await FollowService.follow(username)
+            await load()
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func cancelOrUnfollow() async {
+        guard !isMutatingFollow else { return }
+        isMutatingFollow = true
+        defer { isMutatingFollow = false }
+        do {
+            try await FollowService.unfollow(username)
+            await load()
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+struct PublicCollectionDetailView: View {
+    let username: String
+    let collection: ProfileCollection
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    @State private var detail: ProfileCollectionDetail?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DetailTopBar(title: "Collection", backIdentifier: "publicCollectionBackButton") {
+                dismiss()
+            }
+
+            if isLoading && detail == nil {
+                Spacer()
+                ProgressView()
+                Spacer()
+            } else if let errorMessage {
+                Spacer()
+                Text(errorMessage)
+                    .font(SphirFont.body(14))
+                    .foregroundColor(.red)
+                    .padding(.horizontal, 20)
+                Spacer()
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(detail?.collection.name ?? collection.name)
+                                .font(SphirFont.heading(24, weight: .bold))
+                                .foregroundColor(SphirColor.textPrimary)
+
+                            PrivacyBadge(privacy: detail?.collection.privacy ?? collection.privacy)
+                        }
+
+                        let cards = detail?.cards ?? []
+                        if cards.isEmpty {
+                            EmptyStateView(
+                                icon: "tray",
+                                title: "No cards yet",
+                                message: "Nothing here yet"
+                            )
+                        } else {
+                            LazyVStack(spacing: 10) {
+                                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                                    PublicCardRow(card: card) {
+                                        openCardURL(card)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(20)
+                }
+            }
+        }
+        .background(SphirColor.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: collection.id) {
+            await load()
+        }
+    }
+
+    private func load() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            detail = try await FollowService.collection(username: username, id: collection.id)
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func openCardURL(_ card: PublicCard) {
+        guard let raw = card.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return
+        }
+        openURL(url)
+    }
+}
+
+private struct PublicCardRow: View {
+    let card: PublicCard
+    let onTap: () -> Void
+
+    private var hasWebURL: Bool {
+        guard let raw = card.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                thumbnail
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(card.title)
+                        .font(SphirFont.body(15, weight: .semibold))
+                        .foregroundColor(SphirColor.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if let site = card.site, !site.isEmpty {
+                        Text(site)
+                            .font(SphirFont.body(12, weight: .medium))
+                            .foregroundColor(SphirColor.taupe)
+                            .lineLimit(1)
+                    }
+
+                    if let description = card.description, !description.isEmpty {
+                        Text(description)
+                            .font(SphirFont.body(12))
+                            .foregroundColor(SphirColor.mutedText)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+
+                Spacer()
+
+                if hasWebURL {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(SphirColor.mutedText)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasWebURL)
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let imageString = card.image, let url = URL(string: imageString) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    placeholderThumb
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            placeholderThumb
+        }
+    }
+
+    private var placeholderThumb: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(SphirColor.cardBackgroundAlt)
+            .frame(width: 48, height: 48)
+            .overlay(
+                Image(systemName: "link")
+                    .font(.system(size: 15))
+                    .foregroundColor(SphirColor.mutedText)
+            )
+    }
+}
