@@ -4614,6 +4614,125 @@
           }
         }
       }
+    },
+    "Couldn't share": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't share"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo compartir"
+          }
+        }
+      }
+    },
+    "Make public and share": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make public and share"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer pública y compartir"
+          }
+        }
+      }
+    },
+    "This card is private": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This card is private"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta tarjeta es privada"
+          }
+        }
+      }
+    },
+    "This collection is private": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection is private"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta colección es privada"
+          }
+        }
+      }
+    },
+    "To share it, the card will be unlocked and its collection will become public. Other unlocked cards in that collection will be visible too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To share it, the card will be unlocked and its collection will become public. Other unlocked cards in that collection will be visible too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para compartirla, la tarjeta se desbloqueará y su colección se hará pública. Las demás tarjetas desbloqueadas en esa colección también serán visibles."
+          }
+        }
+      }
+    },
+    "To share it, the card will be unlocked and the collection \"%@\" will become public. Other unlocked cards in that collection will be visible too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To share it, the card will be unlocked and the collection \"%@\" will become public. Other unlocked cards in that collection will be visible too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para compartirla, la tarjeta se desbloqueará y la colección \"%@\" se hará pública. Las demás tarjetas desbloqueadas en esa colección también serán visibles."
+          }
+        }
+      }
+    },
+    "To share it, this collection will become public.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To share it, this collection will become public."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para compartirla, esta colección se hará pública."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

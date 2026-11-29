@@ -43,16 +43,26 @@ enum ShareContent {
     }
 }
 
-/// Share item for a card: a link with the card title as subject, or plain text.
+/// Share item for a card: calls /api/v1/share when signed in with a server id,
+/// otherwise falls back to sharing the local link or title/description.
 private struct CardShareButton: View {
     let card: Card
+    @ObservedObject var coordinator: ShareCoordinator
 
     var body: some View {
-        switch ShareContent.item(for: card) {
-        case .url(let url):
-            ShareLink(item: url, subject: Text(card.title)) { Label("Share", systemImage: "square.and.arrow.up") }
-        case .text(let text):
-            ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+        if KeychainService.hasCredentials, let serverID = card.serverID {
+            Button {
+                Task { await coordinator.share(kind: .card, serverID: serverID) }
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+        } else {
+            switch ShareContent.item(for: card) {
+            case .url(let url):
+                ShareLink(item: url, subject: Text(card.title)) { Label("Share", systemImage: "square.and.arrow.up") }
+            case .text(let text):
+                ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+            }
         }
     }
 }
@@ -77,6 +87,7 @@ private struct CardActionsModifier: ViewModifier {
     let menuAlignment: Alignment
 
     @EnvironmentObject private var appStore: AppStore
+    @StateObject private var shareCoordinator = ShareCoordinator()
     @State private var showEdit = false
     @State private var showCollections = false
     @State private var confirmDelete = false
@@ -88,7 +99,7 @@ private struct CardActionsModifier: ViewModifier {
 
     @ViewBuilder
     private var items: some View {
-        CardShareButton(card: card)
+        CardShareButton(card: card, coordinator: shareCoordinator)
         Button { showEdit = true } label: { Label("Edit", systemImage: "pencil") }
         if canAddToCollections {
             Button { showCollections = true } label: { Label("Add to collections", systemImage: "rectangle.stack.badge.plus") }
@@ -104,6 +115,7 @@ private struct CardActionsModifier: ViewModifier {
                     .accessibilityLabel("More actions")
                     .accessibilityIdentifier("cardActionsMenu")
             }
+            .shareFlow(shareCoordinator)
             .sheet(isPresented: $showEdit) {
                 EditCardView(card: card).environmentObject(appStore)
             }
@@ -119,17 +131,27 @@ private struct CardActionsModifier: ViewModifier {
     }
 }
 
-/// Collection actions: share the collection as text.
+/// Collection actions: shares the /s/<token> link when signed in with a server id,
+/// otherwise falls back to sharing the collection as text.
 private struct CollectionActionsModifier: ViewModifier {
     let collection: Collection
 
     @EnvironmentObject private var appStore: AppStore
+    @StateObject private var shareCoordinator = ShareCoordinator()
 
     @ViewBuilder
     private var items: some View {
-        ShareLink(item: ShareContent.text(for: collection, cards: appStore.cards(in: collection.id)),
-                  subject: Text(collection.name)) {
-            Label("Share", systemImage: "square.and.arrow.up")
+        if KeychainService.hasCredentials, let serverID = collection.serverID {
+            Button {
+                Task { await shareCoordinator.share(kind: .collection, serverID: serverID) }
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+        } else {
+            ShareLink(item: ShareContent.text(for: collection, cards: appStore.cards(in: collection.id)),
+                      subject: Text(collection.name)) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
         }
     }
 
@@ -141,6 +163,7 @@ private struct CollectionActionsModifier: ViewModifier {
                     .accessibilityLabel("More actions")
                     .accessibilityIdentifier("collectionActionsMenu")
             }
+            .shareFlow(shareCoordinator)
     }
 }
 

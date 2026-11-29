@@ -26,6 +26,7 @@ struct CardDetailView: View {
     @State private var showReader = false
     @State private var showCollections = false
     @State private var showEdit = false
+    @StateObject private var shareCoordinator = ShareCoordinator()
 
     init(card: Card) { navigated = card }
 
@@ -137,6 +138,7 @@ struct CardDetailView: View {
                 WebReaderView(url: webURL, fallbackTitle: card.title)
             }
         }
+        .shareFlow(shareCoordinator)
     }
 
     private var addToCollectionsButton: some View {
@@ -270,7 +272,13 @@ struct CardDetailView: View {
             if url != nil { openInReaderButton }
             HStack(spacing: 10) {
                 Group {
-                    if let url {
+                    if KeychainService.hasCredentials, let serverID = card.serverID {
+                        Button {
+                            Task { await shareCoordinator.share(kind: .card, serverID: serverID) }
+                        } label: {
+                            secondaryLabel("Share", "square.and.arrow.up")
+                        }
+                    } else if let url {
                         ShareLink(item: url) { secondaryLabel("Share", "square.and.arrow.up") }
                     } else {
                         ShareLink(item: card.title) { secondaryLabel("Share", "square.and.arrow.up") }
