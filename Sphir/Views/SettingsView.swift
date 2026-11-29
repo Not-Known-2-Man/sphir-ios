@@ -13,6 +13,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingDeleteAccountSheet = false
     @State private var showingSignOutConfirmation = false
+    @State private var showingSetUsernameSheet = false
 
     private var unsyncedCount: Int { session.isMockSession ? 0 : store.unsyncedItemCount }
 
@@ -23,42 +24,55 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            FlowModalHeader(title: "Settings") { dismiss() }
+        NavigationStack {
+            VStack(spacing: 0) {
+                FlowModalHeader(title: "Settings") { dismiss() }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    profileCard
-                    syncStatusCard
-                    aboutSection
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        profileCard
+                        if !session.isGuest {
+                            socialSection
+                        }
+                        syncStatusCard
+                        aboutSection
 
-                    #if DEBUG
-                    resetOnboardingButton
-                    #endif
+                        #if DEBUG
+                        resetOnboardingButton
+                        #endif
 
-                    signOutButton
+                        signOutButton
 
-                    if !session.isGuest {
-                        deleteAccountButton
+                        if !session.isGuest {
+                            deleteAccountButton
+                        }
+
+                        Text(appVersion)
+                            .font(SphirFont.body(12))
+                            .foregroundColor(SphirColor.mutedText)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 8)
                     }
-
-                    Text(appVersion)
-                        .font(SphirFont.body(12))
-                        .foregroundColor(SphirColor.mutedText)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 8)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
             }
-        }
-        .background(SphirColor.background.ignoresSafeArea())
-        .sheet(isPresented: $showingDeleteAccountSheet) {
-            DeleteAccountSheet {
-                dismiss()
+            .background(SphirColor.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .task {
+                await session.refreshUsername()
             }
-            .environmentObject(session)
+            .sheet(isPresented: $showingSetUsernameSheet) {
+                SetUsernameSheet()
+                    .environmentObject(session)
+            }
+            .sheet(isPresented: $showingDeleteAccountSheet) {
+                DeleteAccountSheet {
+                    dismiss()
+                }
+                .environmentObject(session)
+            }
         }
     }
 
@@ -82,14 +96,101 @@ struct SettingsView: View {
                 Text(session.userEmail.isEmpty ? "Personal workspace" : session.userEmail)
                     .font(SphirFont.body(13))
                     .foregroundColor(SphirColor.mutedText)
+
+                if !session.isGuest {
+                    if let username = session.username {
+                        Button {
+                            showingSetUsernameSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("@\(username)")
+                                    .font(SphirFont.body(13, weight: .semibold))
+                                    .foregroundColor(SphirColor.taupe)
+                                Text("Change username")
+                                    .font(SphirFont.body(12))
+                                    .foregroundColor(SphirColor.mutedText)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        .accessibilityIdentifier("changeUsernameButton")
+                    } else {
+                        Button {
+                            showingSetUsernameSheet = true
+                        } label: {
+                            Text("Set username")
+                                .font(SphirFont.body(13, weight: .semibold))
+                                .foregroundColor(SphirColor.taupe)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        .accessibilityIdentifier("setUsernameButton")
+                    }
+                }
             }
 
             Spacer()
         }
         .padding(16)
         .background(card)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.displayName), \(session.userEmail.isEmpty ? "personal workspace" : session.userEmail)")
+    }
+
+    // MARK: - Social
+
+    private var socialSection: some View {
+        VStack(spacing: 0) {
+            NavigationLink {
+                PeopleSearchView()
+            } label: {
+                settingsNavRow(icon: "magnifyingglass", title: "Find people")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsFindPeopleRow")
+
+            Divider()
+                .background(SphirColor.border)
+
+            NavigationLink {
+                FollowersListView()
+            } label: {
+                settingsNavRow(icon: "person.2", title: "Followers")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsFollowersRow")
+
+            Divider()
+                .background(SphirColor.border)
+
+            NavigationLink {
+                FollowingListView()
+            } label: {
+                settingsNavRow(icon: "person.badge.plus", title: "Following")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsFollowingRow")
+        }
+        .background(card)
+    }
+
+    private func settingsNavRow(icon: String, title: LocalizedStringKey) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundColor(SphirColor.taupe)
+                .frame(width: 22)
+
+            Text(title)
+                .font(SphirFont.body(15, weight: .semibold))
+                .foregroundColor(SphirColor.textPrimary)
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(SphirColor.mutedText)
+        }
+        .padding(16)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Sync status

@@ -89,16 +89,26 @@ final class NetworkService {
         method: HTTPMethod = .get,
         query: [String: String] = [:],
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        percentEncodedPath: Bool = false
     ) async throws -> T {
         guard allowsNetwork else {
             throw NetworkError.transport(URLError(.notConnectedToInternet))
         }
 
-        var components = URLComponents(
-            url: baseURL.appendingPathComponent(path),
-            resolvingAgainstBaseURL: false
-        )
+        var components: URLComponents?
+        if percentEncodedPath {
+            var encodedComponents = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+            let basePath = encodedComponents?.percentEncodedPath ?? ""
+            let suffix = path.hasPrefix("/") ? path : "/" + path
+            encodedComponents?.percentEncodedPath = (basePath == "/" ? "" : basePath) + suffix
+            components = encodedComponents
+        } else {
+            components = URLComponents(
+                url: baseURL.appendingPathComponent(path),
+                resolvingAgainstBaseURL: false
+            )
+        }
         if !query.isEmpty {
             components?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
