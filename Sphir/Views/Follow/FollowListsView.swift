@@ -44,18 +44,21 @@ struct FollowersListView: View {
                             }
                             .opacity(0)
 
+                            let presentation = UserPresentation(username: user.username, displayName: user.displayName)
                             HStack(spacing: 12) {
                                 UserAvatarCircle(displayName: user.displayName, username: user.username)
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(user.displayName)
+                                    Text(presentation.title)
                                         .font(SphirFont.body(15, weight: .semibold))
                                         .foregroundColor(SphirColor.textPrimary)
                                         .lineLimit(1)
-                                    Text("@\(user.username)")
-                                        .font(SphirFont.body(13))
-                                        .foregroundColor(SphirColor.mutedText)
-                                        .lineLimit(1)
+                                    if let handle = presentation.handle {
+                                        Text(handle)
+                                            .font(SphirFont.body(13))
+                                            .foregroundColor(SphirColor.mutedText)
+                                            .lineLimit(1)
+                                    }
                                 }
 
                                 Spacer()
@@ -170,24 +173,27 @@ struct FollowingListView: View {
                                 NavigationLink {
                                     UserProfileView(username: edge.username)
                                 } label: {
+                                    let presentation = UserPresentation(username: edge.username, displayName: edge.displayName)
                                     HStack(spacing: 12) {
                                         UserAvatarCircle(displayName: edge.displayName, username: edge.username)
 
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(edge.displayName)
+                                            Text(presentation.title)
                                                 .font(SphirFont.body(15, weight: .semibold))
                                                 .foregroundColor(SphirColor.textPrimary)
                                                 .lineLimit(1)
 
                                             HStack(spacing: 6) {
-                                                Text("@\(edge.username)")
-                                                    .font(SphirFont.body(13))
-                                                    .foregroundColor(SphirColor.mutedText)
-                                                    .lineLimit(1)
+                                                if let handle = presentation.handle {
+                                                    Text(handle)
+                                                        .font(SphirFont.body(13))
+                                                        .foregroundColor(SphirColor.mutedText)
+                                                        .lineLimit(1)
 
-                                                Text("·")
-                                                    .font(SphirFont.body(12))
-                                                    .foregroundColor(SphirColor.mutedText)
+                                                    Text("·")
+                                                        .font(SphirFont.body(12))
+                                                        .foregroundColor(SphirColor.mutedText)
+                                                }
 
                                                 Text(edge.status == .pending ? "Requested" : "Following")
                                                     .font(SphirFont.body(12, weight: .medium))

@@ -58,4 +58,22 @@ final class UsernameTests: XCTestCase {
         XCTAssertNil(UsernameRule.normalize("alice@bob"))
         XCTAssertNil(UsernameRule.normalize("alice/bob"))
     }
+
+    // MARK: - UserPresentation (S10)
+
+    func testUserPresentationWithoutDisplayNameShowsHandleOnceAsTitle() {
+        let empty = UserPresentation(username: "owner", displayName: "")
+        XCTAssertEqual(empty.title, "@owner")
+        XCTAssertNil(empty.handle)
+
+        let whitespace = UserPresentation(username: "owner", displayName: "   \n ")
+        XCTAssertEqual(whitespace.title, "@owner")
+        XCTAssertNil(whitespace.handle)
+    }
+
+    func testUserPresentationWithDisplayNameKeepsTitleAndHandle() {
+        let named = UserPresentation(username: "alice.smith", displayName: "Alice Smith")
+        XCTAssertEqual(named.title, "Alice Smith")
+        XCTAssertEqual(named.handle, "@alice.smith")
+    }
 }

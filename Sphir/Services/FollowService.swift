@@ -222,12 +222,25 @@ enum FollowService {
     }
 
     /// GET /api/v1/users/:username/profile
-    static func profile(_ username: String, network: NetworkService = .shared) async throws -> UserProfile {
+    static func profile(
+        _ username: String,
+        offset: Int? = nil,
+        limit: Int? = nil,
+        network: NetworkService = .shared
+    ) async throws -> UserProfile {
         let encoded = encodeUsername(username)
+        var query: [String: String] = [:]
+        if let offset {
+            query["offset"] = String(offset)
+        }
+        if let limit {
+            query["limit"] = String(limit)
+        }
         do {
             return try await network.request(
                 "/api/v1/users/\(encoded)/profile",
                 method: .get,
+                query: query,
                 percentEncodedPath: true
             )
         } catch {

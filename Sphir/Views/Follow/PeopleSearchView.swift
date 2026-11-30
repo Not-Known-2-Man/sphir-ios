@@ -190,9 +190,8 @@ struct UserSummaryRow: View {
     let username: String
     let displayName: String
 
-    private var initial: String {
-        let source = displayName.isEmpty ? username : displayName
-        return String(source.first ?? "S").uppercased()
+    private var presentation: UserPresentation {
+        UserPresentation(username: username, displayName: displayName)
     }
 
     var body: some View {
@@ -201,21 +200,23 @@ struct UserSummaryRow: View {
                 .fill(SphirColor.lightTaupe)
                 .frame(width: 40, height: 40)
                 .overlay(
-                    Text(initial)
+                    Text(presentation.initial)
                         .font(SphirFont.body(16, weight: .bold))
                         .foregroundColor(.white)
                 )
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(displayName)
+                Text(presentation.title)
                     .font(SphirFont.body(15, weight: .semibold))
                     .foregroundColor(SphirColor.textPrimary)
                     .lineLimit(1)
 
-                Text("@\(username)")
-                    .font(SphirFont.body(13))
-                    .foregroundColor(SphirColor.mutedText)
-                    .lineLimit(1)
+                if let handle = presentation.handle {
+                    Text(handle)
+                        .font(SphirFont.body(13))
+                        .foregroundColor(SphirColor.mutedText)
+                        .lineLimit(1)
+                }
             }
 
             Spacer()
