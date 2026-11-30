@@ -15,6 +15,7 @@ struct UserProfileView: View {
 
     @State private var profile: UserProfile?
     @State private var isLoading = false
+    @State private var isLoadingMore = false
     @State private var isMutatingFollow = false
     @State private var notFound = false
     @State private var errorMessage: String?
@@ -99,25 +100,28 @@ struct UserProfileView: View {
     }
 
     private func profileHeader(_ profile: UserProfile) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let presentation = UserPresentation(username: profile.username, displayName: profile.displayName)
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Circle()
                     .fill(SphirColor.lightTaupe)
                     .frame(width: 56, height: 56)
                     .overlay(
-                        Text(String((profile.displayName.isEmpty ? profile.username : profile.displayName).first ?? "S").uppercased())
+                        Text(presentation.initial)
                             .font(SphirFont.heading(24, weight: .bold))
                             .foregroundColor(.white)
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(profile.displayName)
+                    Text(presentation.title)
                         .font(SphirFont.heading(20, weight: .bold))
                         .foregroundColor(SphirColor.textPrimary)
 
-                    Text("@\(profile.username)")
-                        .font(SphirFont.body(14))
-                        .foregroundColor(SphirColor.mutedText)
+                    if let handle = presentation.handle {
+                        Text(handle)
+                            .font(SphirFont.body(14))
+                            .foregroundColor(SphirColor.mutedText)
+                    }
                 }
 
                 Spacer()
@@ -234,6 +238,29 @@ struct UserProfileView: View {
                         .buttonStyle(.plain)
                     }
                 }
+
+                if let nextOffset = profile.nextOffset {
+                    Button {
+                        Task { await loadMore(offset: nextOffset) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isLoadingMore {
+                                ProgressView()
+                                    .tint(SphirColor.textPrimary)
+                            }
+                            Text("Load more")
+                                .font(SphirFont.body(14, weight: .semibold))
+                                .foregroundColor(SphirColor.textPrimary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackgroundAlt))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoadingMore)
+                    .accessibilityIdentifier("profileLoadMoreButton")
+                }
             }
         }
     }
@@ -266,6 +293,20 @@ struct UserProfileView: View {
         } catch let error as FollowServiceError where error == .notFound {
             profile = nil
             notFound = true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func loadMore(offset: Int) async {
+        guard !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+
+        do {
+            let nextPage = try await FollowService.profile(username, offset: offset)
+            profile?.collections.append(contentsOf: nextPage.collections)
+            profile?.nextOffset = nextPage.nextOffset
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

@@ -30,6 +30,28 @@ enum UsernameRule {
     }
 }
 
+/// Shared title/handle presentation rule (S10):
+/// when a user has no display name, show `@username` once as the title and no separate handle line;
+/// users with a display name keep title = display name and `@username` as the handle.
+struct UserPresentation: Equatable {
+    let title: String
+    let handle: String?
+    let initial: String
+
+    init(username: String, displayName: String) {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            self.title = "@\(username)"
+            self.handle = nil
+            self.initial = String(username.first ?? "S").uppercased()
+        } else {
+            self.title = trimmed
+            self.handle = "@\(username)"
+            self.initial = String(trimmed.first ?? "S").uppercased()
+        }
+    }
+}
+
 struct CurrentUser: Codable, Hashable {
     let username: String?
     let displayName: String
@@ -109,7 +131,8 @@ struct UserProfile: Codable, Hashable {
     let followStatus: FollowStatus
     let followersCount: Int
     let followingCount: Int
-    let collections: [ProfileCollection]
+    var collections: [ProfileCollection]
+    var nextOffset: Int?
 
     enum CodingKeys: String, CodingKey {
         case username
@@ -118,6 +141,7 @@ struct UserProfile: Codable, Hashable {
         case followersCount = "followers_count"
         case followingCount = "following_count"
         case collections
+        case nextOffset = "next_offset"
     }
 }
 

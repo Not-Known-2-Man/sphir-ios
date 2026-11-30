@@ -76,27 +76,30 @@ struct NotificationsView: View {
     }
 
     private func requestRow(_ request: FollowRequest) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let presentation = UserPresentation(username: request.username, displayName: request.displayName)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Circle()
                     .fill(SphirColor.lightTaupe)
                     .frame(width: 40, height: 40)
                     .overlay(
-                        Text(String((request.displayName.isEmpty ? request.username : request.displayName).first ?? "S").uppercased())
+                        Text(presentation.initial)
                             .font(SphirFont.body(16, weight: .bold))
                             .foregroundColor(.white)
                     )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(request.displayName)
+                    Text(presentation.title)
                         .font(SphirFont.body(15, weight: .semibold))
                         .foregroundColor(SphirColor.textPrimary)
                         .lineLimit(1)
 
-                    Text("@\(request.username)")
-                        .font(SphirFont.body(13))
-                        .foregroundColor(SphirColor.mutedText)
-                        .lineLimit(1)
+                    if let handle = presentation.handle {
+                        Text(handle)
+                            .font(SphirFont.body(13))
+                            .foregroundColor(SphirColor.mutedText)
+                            .lineLimit(1)
+                    }
 
                     Text("Wants to follow you")
                         .font(SphirFont.body(12))

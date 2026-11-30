@@ -645,4 +645,63 @@ final class FollowServiceTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    // MARK: - Profile pagination (S9)
+
+    func testProfileDecodesNextOffsetWhenPresentAndNull() throws {
+        let withMoreJSON = """
+        {
+          "username": "owner",
+          "display_name": "",
+          "follow_status": "none",
+          "followers_count": 1,
+          "following_count": 0,
+          "collections": [],
+          "next_offset": 50
+        }
+        """
+        let withMore = try JSONDecoder().decode(UserProfile.self, from: Data(withMoreJSON.utf8))
+        XCTAssertEqual(withMore.nextOffset, 50)
+
+        let noMoreJSON = """
+        {
+          "username": "owner",
+          "display_name": "",
+          "follow_status": "none",
+          "followers_count": 1,
+          "following_count": 0,
+          "collections": [],
+          "next_offset": null
+        }
+        """
+        let noMore = try JSONDecoder().decode(UserProfile.self, from: Data(noMoreJSON.utf8))
+        XCTAssertNil(noMore.nextOffset)
+    }
+
+    func testProfileWithOffsetSendsOffsetQueryParameter() async throws {
+        var capturedRequest: URLRequest?
+        FollowStubURLProtocol.handler = { request in
+            capturedRequest = request
+            let json = """
+            {
+              "username": "owner.one",
+              "display_name": "",
+              "follow_status": "none",
+              "followers_count": 0,
+              "following_count": 0,
+              "collections": [],
+              "next_offset": null
+            }
+            """
+            return (self.httpResponse(for: request, status: 200), Data(json.utf8))
+        }
+
+        let page = try await FollowService.profile("owner.one", offset: 50, network: makeNetworkService())
+
+        let req = try XCTUnwrap(capturedRequest)
+        let components = try XCTUnwrap(req.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+        XCTAssertEqual(components.percentEncodedPath, "/api/v1/users/owner%2Eone/profile")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "offset", value: "50")])
+        XCTAssertNil(page.nextOffset)
+    }
 }

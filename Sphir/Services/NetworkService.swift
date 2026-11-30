@@ -49,7 +49,15 @@ struct AnyEncodable: Encodable {
 struct EmptyResponse: Decodable {}
 
 final class NetworkService {
-    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// XCTestConfigurationFilePath is also set in the app process under UI tests, so a UI test
+    /// that launches with LOCAL_API (a DEBUG-only local API) keeps the network on.
+    static let isRunningTests: Bool = {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil else { return false }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("LOCAL_API") { return false }
+        #endif
+        return true
+    }()
     static let shared = NetworkService(allowsNetwork: !NetworkService.isRunningTests)
 
     let baseURL: URL = {
