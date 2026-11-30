@@ -78,6 +78,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Info-Debug.plist,
 			);
 			target = 5DE4D5483000879700E0A065 /* SphirShare */;
 		};
@@ -93,6 +94,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Info-Debug.plist,
 			);
 			target = 5DE4D4E13000720300E0A065 /* Sphir */;
 		};
@@ -538,7 +540,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Sphir/Info.plist;
+				INFOPLIST_FILE = Sphir/Info-Debug.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Sphir uses the camera to capture photos for your cards";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
