@@ -27,6 +27,16 @@ private final class OfflineStubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// Fails with URLError(.cancelled) although no Task was cancelled (e.g. session invalidation).
+private final class NonTaskCancelStubProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+    }
+    override func stopLoading() {}
+}
+
 private func makeService(_ protocolClass: AnyClass) -> NetworkService {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [protocolClass]
@@ -56,6 +66,21 @@ struct NetworkServiceCancellationTests {
             Issue.record("Expected the cancelled request to throw")
         case .failure(let error):
             #expect(error is CancellationError, "Expected CancellationError, got \(error)")
+        }
+    }
+
+    @Test("A URLError.cancelled while the Task is not cancelled still throws NetworkError.transport")
+    func nonTaskCancelledStillThrowsTransport() async throws {
+        let service = makeService(NonTaskCancelStubProtocol.self)
+        do {
+            let _: EmptyResponse = try await service.request("/api/v1/users/search", authorized: false)
+            Issue.record("Expected the request to throw")
+        } catch NetworkError.transport(let underlying) {
+            #expect((underlying as? URLError)?.code == .cancelled)
+            #expect(NetworkError.transport(underlying).errorDescription
+                    == String(localized: "Couldn't reach Sphir. Check your connection."))
+        } catch {
+            Issue.record("Expected NetworkError.transport, got \(error)")
         }
     }
 
