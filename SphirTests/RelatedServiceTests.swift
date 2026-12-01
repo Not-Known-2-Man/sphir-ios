@@ -297,5 +297,6 @@ final class RelatedServiceTests: XCTestCase {
 
         XCTAssertEqual(coordinator.items, [existing])
         XCTAssertNil(coordinator.errorMessage)
+        XCTAssertFalse(coordinator.isLoading)
     }
 }
