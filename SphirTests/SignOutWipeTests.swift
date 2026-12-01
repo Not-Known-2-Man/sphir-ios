@@ -129,6 +129,76 @@ struct SignOutWipeTests {
         #expect(session.isLoggedIn == false)
     }
 
+    // R4, R5, R6: handleUnauthorized resets only in-memory/profile state and never
+    // runs an unconditional Keychain clear that could wipe a newer sign-in.
+    @Test func unauthorizedDoesNotCallUnconditionalKeychainClear() async throws {
+        let (defaults, name) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved = (KeychainService.load(.accessToken), KeychainService.load(.uid), KeychainService.load(.client))
+        defer {
+            KeychainService.clear()
+            if let t = saved.0, let u = saved.1 {
+                KeychainService.saveCredentials(accessToken: t, uid: u, client: saved.2)
+            }
+        }
+
+        var clearKeychainCalls = 0
+        let session = AuthSession(
+            isLoggedIn: false,
+            userName: "",
+            userEmail: "",
+            isMock: false,
+            deleteAccountRequest: { _ in },
+            wipeLocalData: {},
+            clearKeychain: {
+                clearKeychainCalls += 1
+                KeychainService.clear()
+            },
+            signInRequest: { email, _ in
+                SignInResponse(token: "old-token", uid: email, client: nil, firstName: "Ana", lastName: "Lopez", username: "ana")
+            },
+            signOutRequest: {},
+            saveCredentials: { response in
+                KeychainService.saveCredentials(accessToken: response.token, uid: response.uid, client: response.client)
+            },
+            defaults: defaults
+        )
+
+        try await session.signIn(email: "a@x.com", password: "pw")
+
+        // NetworkService already cleared the rejected token atomically before posting.
+        KeychainService.clear()
+        session.handleUnauthorized(token: "old-token")
+
+        #expect(session.isLoggedIn == false)
+        #expect(session.isGuest == false)
+        #expect(session.userName == "")
+        #expect(session.userEmail == "")
+        #expect(session.username == nil)
+        #expect(defaults.string(forKey: "auth.userName") == nil)
+        #expect(defaults.string(forKey: "auth.userEmail") == nil)
+        #expect(defaults.string(forKey: "auth.username") == nil)
+        #expect(clearKeychainCalls == 0)
+
+        // A session saved afterwards is not wiped.
+        KeychainService.saveCredentials(accessToken: "new-token", uid: "uid-new")
+        #expect(KeychainService.load(.accessToken) == "new-token")
+
+        // Stale 401 when a different token is already stored keeps both session and Keychain.
+        try await session.signIn(email: "b@x.com", password: "pw")
+        KeychainService.saveCredentials(accessToken: "new-token", uid: "uid-new")
+        session.handleUnauthorized(token: "old-token")
+        #expect(session.isLoggedIn == true)
+        #expect(KeychainService.load(.accessToken) == "new-token")
+        #expect(clearKeychainCalls == 0)
+
+        // R5: explicit sign-out still performs the unconditional Keychain clear.
+        await session.signOut()
+        #expect(session.isLoggedIn == false)
+        #expect(clearKeychainCalls == 1)
+        #expect(KeychainService.load(.accessToken) == nil)
+    }
+
     // R4: same owner
     @Test func sameOwnerSignInKeepsData() async throws {
         let (defaults, name) = makeDefaults()

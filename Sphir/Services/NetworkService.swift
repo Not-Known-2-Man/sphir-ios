@@ -171,10 +171,9 @@ final class NetworkService {
 
         if http.statusCode == 401 {
             if authorized {
-                // A stale token (replaced or cleared since the request was built)
-                // must not wipe the newer session.
-                if KeychainService.load(.accessToken) == requestToken {
-                    KeychainService.clear()
+                // Atomically compare and clear so a concurrent sign-in between
+                // load and clear cannot have its new session wiped by a stale 401.
+                if KeychainService.clearIfAccessToken(requestToken) {
                     notificationCenter.post(
                         name: .sphirUnauthorized,
                         object: nil,
