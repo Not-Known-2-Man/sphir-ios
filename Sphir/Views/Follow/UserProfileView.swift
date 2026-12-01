@@ -293,10 +293,9 @@ struct UserProfileView: View {
         } catch let error as FollowServiceError where error == .notFound {
             profile = nil
             notFound = true
-        } catch is CancellationError {
-            // Superseded load (view left or username changed): not an error to show.
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            // Superseded load (cancelled) yields nil: leave any message as is.
+            if let message = LoadErrorMessage.forLoad(error) { errorMessage = message }
         }
     }
 
@@ -413,10 +412,9 @@ struct PublicCollectionDetailView: View {
         defer { isLoading = false }
         do {
             detail = try await FollowService.collection(username: username, id: collection.id)
-        } catch is CancellationError {
-            // Superseded load: not an error to show.
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            // Superseded load (cancelled) yields nil: leave any message as is.
+            if let message = LoadErrorMessage.forLoad(error) { errorMessage = message }
         }
     }
 
