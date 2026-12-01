@@ -120,6 +120,8 @@ struct FollowersListView: View {
         defer { isLoading = false }
         do {
             followers = try await FollowService.followers()
+        } catch is CancellationError {
+            // Superseded load: not an error to show.
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -282,6 +284,8 @@ struct FollowingListView: View {
         defer { isLoading = false }
         do {
             following = try await FollowService.following()
+        } catch is CancellationError {
+            // Superseded load: not an error to show.
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
