@@ -152,6 +152,11 @@ final class NetworkService {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            // A superseded request (e.g. `.task(id:)` restarting) is not a connection problem:
+            // surface it as cancellation so views ignore it instead of showing an error.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
             throw NetworkError.transport(error)
         }
 

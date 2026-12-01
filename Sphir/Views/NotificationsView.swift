@@ -149,6 +149,8 @@ struct NotificationsView: View {
         defer { isLoading = false }
         do {
             requests = try await FollowService.requests()
+        } catch is CancellationError {
+            // Superseded load: not an error to show.
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

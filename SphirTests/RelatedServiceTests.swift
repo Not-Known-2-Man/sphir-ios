@@ -277,4 +277,25 @@ final class RelatedServiceTests: XCTestCase {
         XCTAssertTrue(coordinator.items.isEmpty)
         XCTAssertNil(coordinator.errorMessage)
     }
+
+    @MainActor
+    func testCancelledLoadShowsNoErrorAndKeepsItems() async {
+        let existing = RelatedItem(kind: .card, serverID: "2", title: "Existing")
+        var shouldCancel = false
+        let coordinator = RelatedCoordinator(
+            fetchRelated: { _, _ in
+                if shouldCancel { throw CancellationError() }
+                return [existing]
+            },
+            addLink: { _ in },
+            removeLink: { _ in }
+        )
+
+        await coordinator.load(kind: .card, serverID: "1")
+        shouldCancel = true
+        await coordinator.load(kind: .card, serverID: "1")
+
+        XCTAssertEqual(coordinator.items, [existing])
+        XCTAssertNil(coordinator.errorMessage)
+    }
 }

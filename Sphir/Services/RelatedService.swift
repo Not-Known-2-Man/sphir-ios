@@ -188,6 +188,8 @@ final class RelatedCoordinator: ObservableObject {
 
         do {
             items = try await fetchRelated(kind, serverID)
+        } catch is CancellationError {
+            // Superseded load (`.task(id:)` restarted): not an error to show.
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
