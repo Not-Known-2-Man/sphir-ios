@@ -102,6 +102,33 @@ struct SignOutWipeTests {
         #expect(defaults.string(forKey: ownerKey) == "a@x.com")
     }
 
+    // T10: a 401 from a token that is no longer stored leaves the session alone.
+    @Test func staleTokenUnauthorizedKeepsNewerSession() async throws {
+        let (defaults, name) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved = (KeychainService.load(.accessToken), KeychainService.load(.uid), KeychainService.load(.client))
+        defer {
+            KeychainService.clear()
+            if let t = saved.0, let u = saved.1 {
+                KeychainService.saveCredentials(accessToken: t, uid: u, client: saved.2)
+            }
+        }
+        KeychainService.clear()
+        KeychainService.saveCredentials(accessToken: "token-B", uid: "uid-1")
+        let session = makeSession(defaults: defaults, probe: Probe())
+        try await session.signIn(email: "a@x.com", password: "pw")
+
+        session.handleUnauthorized(token: "token-A")
+
+        #expect(session.isLoggedIn == true)
+        #expect(KeychainService.load(.accessToken) == "token-B")
+
+        // The current token (already cleared by NetworkService) still signs out.
+        KeychainService.clear()
+        session.handleUnauthorized(token: "token-B")
+        #expect(session.isLoggedIn == false)
+    }
+
     // R4: same owner
     @Test func sameOwnerSignInKeepsData() async throws {
         let (defaults, name) = makeDefaults()

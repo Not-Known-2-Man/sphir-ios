@@ -5,6 +5,9 @@
 //  End-to-end UI test for S11 (followers flow against local API with screenshots).
 //  Skips unless SPHIR_E2E_OWNER_EMAIL is set.
 //
+//  Known issue: taps are occasionally swallowed while screens settle, so the flow can
+//  still fail intermittently even with the retry helpers below.
+//
 
 import XCTest
 
@@ -16,6 +19,7 @@ final class FollowersFlowUITests: XCTestCase {
     private var followerUsername = ""
     private var password = ""
     private var collectionName = ""
+    private var apiBaseURL = URL(string: "http://localhost:3000")!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -37,6 +41,174 @@ final class FollowersFlowUITests: XCTestCase {
         self.followerUsername = followerUsername
         self.password = password
         self.collectionName = collectionName
+        if let rawBaseURL = env["LOCAL_API"],
+           !rawBaseURL.isEmpty,
+           let parsed = URL(string: rawBaseURL),
+           parsed.scheme != nil,
+           parsed.host != nil {
+            self.apiBaseURL = parsed
+        }
+
+        try resetFollowRelationship()
+    }
+
+    // MARK: - API Precondition Reset
+
+    private struct SignInRequestBody: Encodable {
+        let email: String
+        let password: String
+    }
+
+    private struct SignInResponseBody: Decodable {
+        let token: String
+        let uid: String
+        let client: String?
+    }
+
+    private enum APIClientError: LocalizedError {
+        case invalidURL(String)
+        case timeout(String)
+        case transport(Error)
+        case unexpectedStatus(endpoint: String, status: Int, body: String?)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidURL(let path):
+                return "Invalid API URL for path: \(path)"
+            case .timeout(let endpoint):
+                return "Timed out waiting for API request: \(endpoint)"
+            case .transport(let error):
+                return "API transport error: \(error.localizedDescription)"
+            case .unexpectedStatus(let endpoint, let status, let body):
+                let detail = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return detail.isEmpty
+                    ? "\(endpoint) failed with HTTP status \(status)"
+                    : "\(endpoint) failed with HTTP status \(status): \(detail)"
+            }
+        }
+    }
+
+    private static let usernamePathAllowed = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+    )
+
+    private func encodeUsername(_ username: String) -> String {
+        username.addingPercentEncoding(withAllowedCharacters: Self.usernamePathAllowed) ?? username
+    }
+
+    private func makeAPIURL(path: String, percentEncodedPath: Bool) throws -> URL {
+        if percentEncodedPath {
+            var components = URLComponents(url: apiBaseURL, resolvingAgainstBaseURL: false)
+            let basePath = components?.percentEncodedPath ?? ""
+            let suffix = path.hasPrefix("/") ? path : "/" + path
+            components?.percentEncodedPath = (basePath == "/" ? "" : basePath) + suffix
+            guard let url = components?.url else { throw APIClientError.invalidURL(path) }
+            return url
+        }
+        guard let url = URLComponents(url: apiBaseURL.appendingPathComponent(path),
+                                      resolvingAgainstBaseURL: false)?.url else {
+            throw APIClientError.invalidURL(path)
+        }
+        return url
+    }
+
+    private func performSyncRequest(
+        path: String,
+        method: String,
+        body: Data? = nil,
+        authHeaders: [String: String] = [:],
+        percentEncodedPath: Bool = false
+    ) throws -> (status: Int, data: Data) {
+        let url = try makeAPIURL(path: path, percentEncodedPath: percentEncodedPath)
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("https://sphir.io", forHTTPHeaderField: "Origin")
+        request.setValue("https://sphir.io/", forHTTPHeaderField: "Referer")
+        for (header, value) in authHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
+        request.httpBody = body
+
+        let semaphore = DispatchSemaphore(value: 0)
+        var resultData = Data()
+        var resultStatus = -1
+        var resultError: Error?
+
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error {
+                resultError = error
+            } else if let http = response as? HTTPURLResponse {
+                resultStatus = http.statusCode
+                resultData = data ?? Data()
+            }
+            semaphore.signal()
+        }
+        task.resume()
+
+        if semaphore.wait(timeout: .now() + 15) == .timedOut {
+            task.cancel()
+            throw APIClientError.timeout("\(method) \(path)")
+        }
+        if let resultError {
+            throw APIClientError.transport(resultError)
+        }
+        return (resultStatus, resultData)
+    }
+
+    private func signInViaAPI(email: String, password: String) throws -> [String: String] {
+        let path = "/api/v1/auth/sign_in"
+        let payload = try JSONEncoder().encode(SignInRequestBody(email: email, password: password))
+        let (status, data) = try performSyncRequest(path: path, method: "POST", body: payload)
+        guard (200..<300).contains(status) else {
+            throw APIClientError.unexpectedStatus(
+                endpoint: "POST \(path)",
+                status: status,
+                body: String(data: data, encoding: .utf8)
+            )
+        }
+        let auth = try JSONDecoder().decode(SignInResponseBody.self, from: data)
+        var headers = [
+            "Authorization": "Bearer \(auth.token)",
+            "uid": auth.uid
+        ]
+        if let client = auth.client {
+            headers["client"] = client
+        }
+        return headers
+    }
+
+    private func deleteIgnoringNotFound(path: String, authHeaders: [String: String]) throws {
+        let (status, data) = try performSyncRequest(
+            path: path,
+            method: "DELETE",
+            authHeaders: authHeaders,
+            percentEncodedPath: true
+        )
+        guard (200..<300).contains(status) || status == 404 else {
+            throw APIClientError.unexpectedStatus(
+                endpoint: "DELETE \(path)",
+                status: status,
+                body: String(data: data, encoding: .utf8)
+            )
+        }
+    }
+
+    /// Ensures no follow relationship or pending request exists between follower and owner
+    /// so repeated test runs start from a clean state without manual reseeding.
+    private func resetFollowRelationship() throws {
+        let followerHeaders = try signInViaAPI(email: followerEmail, password: password)
+        let ownerHeaders = try signInViaAPI(email: ownerEmail, password: password)
+
+        try deleteIgnoringNotFound(
+            path: "/api/v1/follows/\(encodeUsername(ownerUsername))",
+            authHeaders: followerHeaders
+        )
+        try deleteIgnoringNotFound(
+            path: "/api/v1/followers/\(encodeUsername(followerUsername))",
+            authHeaders: ownerHeaders
+        )
     }
 
     private func capture(_ name: String) {
@@ -46,11 +218,68 @@ final class FollowersFlowUITests: XCTestCase {
         add(a)
     }
 
-    /// Taps "Not Now" on the system "Save password?" prompt if it appears.
-    private func dismissSavePasswordPrompt(_ app: XCUIApplication) {
-        sleep(2)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.626)).tap()
-        sleep(1)
+    /// Taps "Not Now" (or Spanish "Ahora no") on the system "Save password?" prompt if it appears.
+    private func dismissSavePasswordPrompt(_ app: XCUIApplication, timeout: TimeInterval = 6) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let predicate = NSPredicate(format: "label IN %@", ["Not Now", "Ahora no"])
+        let candidates = [
+            app.buttons.matching(predicate).firstMatch,
+            springboard.buttons.matching(predicate).firstMatch
+        ]
+
+        // The sheet can appear a few seconds after the dashboard, so poll both processes.
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let button = candidates.first(where: { $0.exists && $0.isHittable }) {
+                button.tap()
+                return
+            }
+            usleep(250_000)
+        } while Date() < deadline
+    }
+
+    /// True when a system "Save password?" sheet is currently on screen (app or springboard).
+    private func savePasswordSheetIsPresent(_ app: XCUIApplication) -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let predicate = NSPredicate(format: "label IN %@", ["Not Now", "Ahora no"])
+        return app.sheets.count > 0
+            || app.buttons.matching(predicate).firstMatch.exists
+            || springboard.buttons.matching(predicate).firstMatch.exists
+    }
+
+    /// Taps `element` and verifies the tap had its effect (`effect` becomes true). A tap swallowed by the
+    /// late "Save password?" sheet (or a settling transition) is retried, after dismissing the sheet if present.
+    private func tapAndVerify(_ element: XCUIElement, in app: XCUIApplication, attempts: Int = 3,
+                              effectTimeout: TimeInterval = 6, effect: () -> Bool) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) should exist.")
+        for _ in 0..<attempts {
+            if savePasswordSheetIsPresent(app) {
+                dismissSavePasswordPrompt(app, timeout: 2)
+            }
+            // Wait (bounded) for the element to be hittable: taps during a screen transition are swallowed.
+            let hittableDeadline = Date().addingTimeInterval(5)
+            while !(element.exists && element.isHittable) && Date() < hittableDeadline && !effect() {
+                usleep(200_000)
+            }
+            if effect() { return }
+            // Let scroll deceleration / transitions finish: wait until the frame is unchanged between samples.
+            var lastFrame = element.exists ? element.frame : .zero
+            for _ in 0..<10 {
+                usleep(250_000)
+                let frame = element.exists ? element.frame : .zero
+                if frame == lastFrame { break }
+                lastFrame = frame
+            }
+            if element.exists && element.isHittable {
+                element.tap()
+            }
+            let deadline = Date().addingTimeInterval(effectTimeout)
+            repeat {
+                if effect() { return }
+                usleep(250_000)
+            } while Date() < deadline
+        }
+        XCTFail("Tap on \(element) had no effect after \(attempts) attempts.")
     }
 
     private func waitForDashboardOrSignIn(_ app: XCUIApplication) {
@@ -85,7 +314,9 @@ final class FollowersFlowUITests: XCTestCase {
 
         let settingsButton = app.buttons["settingsButton"]
         if settingsButton.waitForExistence(timeout: 10) {
-            settingsButton.tap()
+            tapAndVerify(settingsButton, in: app) {
+                app.buttons["signOutButton"].exists || app.buttons["settingsFindPeopleRow"].exists
+            }
             signOutFromSettings(app)
         }
     }
@@ -96,57 +327,64 @@ final class FollowersFlowUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(signOut.waitForExistence(timeout: 8), "Sign Out button should be visible in Settings.")
-        signOut.tap()
-
-        let alertConfirm = app.alerts.buttons["Sign Out"]
-        if alertConfirm.waitForExistence(timeout: 2) {
-            alertConfirm.tap()
+        let emailField = app.textFields["authEmailField"]
+        for _ in 0..<3 where !emailField.exists {
+            if savePasswordSheetIsPresent(app) { dismissSavePasswordPrompt(app, timeout: 2) }
+            if signOut.exists && signOut.isHittable { signOut.tap() }
+            let alertConfirm = app.alerts.buttons["Sign Out"]
+            if alertConfirm.waitForExistence(timeout: 2) {
+                alertConfirm.tap()
+            }
+            if emailField.waitForExistence(timeout: 8) { break }
         }
-
-        XCTAssertTrue(app.textFields["authEmailField"].waitForExistence(timeout: 15),
+        XCTAssertTrue(emailField.waitForExistence(timeout: 5),
                       "Auth email field should appear after signing out.")
+    }
+
+    /// Taps a text field until it really has keyboard focus (a tap can be lost while the previous field settles).
+    private func focus(_ field: XCUIElement) {
+        for _ in 0..<4 {
+            field.tap()
+            let deadline = Date().addingTimeInterval(2)
+            repeat {
+                if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
+                usleep(200_000)
+            } while Date() < deadline
+        }
     }
 
     private func signIn(_ app: XCUIApplication, email: String, password: String) {
         let emailField = app.textFields["authEmailField"]
         XCTAssertTrue(emailField.waitForExistence(timeout: 15), "Sign-in email field should appear.")
-        emailField.tap()
-        if !app.keyboards.element.waitForExistence(timeout: 2) { emailField.tap() }
+        focus(emailField)
         emailField.typeText(email)
 
         let passwordField = app.secureTextFields["authPasswordField"]
         XCTAssertTrue(passwordField.waitForExistence(timeout: 5))
-        passwordField.tap()
+        focus(passwordField)
         passwordField.typeText(password)
 
-        app.buttons["authSubmitButton"].tap()
-
+        let submit = app.buttons["authSubmitButton"]
         let addCard = app.buttons["addCardButton"]
         let getStarted = app.buttons["getStartedButton"]
+        tapAndVerify(submit, in: app, effectTimeout: 15) { addCard.exists || getStarted.exists }
         let start = Date()
         while !addCard.exists && !getStarted.exists && Date().timeIntervalSince(start) < 25 {
             usleep(250_000)
         }
         dismissOnboardingIfNeeded(app)
 
-        if !addCard.isHittable {
-            dismissSavePasswordPrompt(app)
-        }
         XCTAssertTrue(addCard.waitForExistence(timeout: 25), "Dashboard should appear after sign-in.")
+        dismissSavePasswordPrompt(app)
     }
 
     private func openProfileViaSearch(_ app: XCUIApplication, username: String) {
         let findPeople = app.buttons["settingsFindPeopleRow"]
         XCTAssertTrue(findPeople.waitForExistence(timeout: 8), "Find people row should exist in Settings.")
-        findPeople.tap()
-
         let searchField = app.textFields["peopleSearchField"]
-        if !searchField.waitForExistence(timeout: 5), findPeople.exists {
-            findPeople.tap() // the first tap can be swallowed while the Settings sheet settles
-        }
+        tapAndVerify(findPeople, in: app) { searchField.exists }
         XCTAssertTrue(searchField.waitForExistence(timeout: 8), "People search field should appear.")
-        searchField.tap()
-        if !app.keyboards.element.waitForExistence(timeout: 2) { searchField.tap() }
+        focus(searchField)
         searchField.typeText(username)
         if (searchField.value as? String) != username {
             // Keystrokes can be dropped right after the keyboard appears; retype once.
@@ -156,10 +394,17 @@ final class FollowersFlowUITests: XCTestCase {
         }
 
         let resultRow = app.staticTexts["@\(username)"]
+        // The app can show a transient "Couldn't reach Sphir" for a search; clear and retype to search again.
+        let clearButton = app.buttons["xmark.circle.fill"]
+        for _ in 0..<2 where !resultRow.waitForExistence(timeout: 8) {
+            guard clearButton.exists && clearButton.isHittable else { break }
+            clearButton.tap()
+            focus(searchField)
+            searchField.typeText(username)
+        }
         XCTAssertTrue(resultRow.waitForExistence(timeout: 15), "Search should return @\(username).")
-        resultRow.tap()
-
         let followButton = app.buttons["profileFollowButton"]
+        tapAndVerify(resultRow, in: app, effectTimeout: 12) { followButton.exists }
         XCTAssertTrue(followButton.waitForExistence(timeout: 15), "User profile should load.")
     }
 
@@ -196,7 +441,7 @@ final class FollowersFlowUITests: XCTestCase {
         capture("01-follower-dashboard")
 
         // 2. Settings shows follower's @username
-        app.buttons["settingsButton"].tap()
+        tapAndVerify(app.buttons["settingsButton"], in: app) { app.buttons["settingsFindPeopleRow"].exists }
         let followerHandle = app.staticTexts["@\(followerUsername)"]
         XCTAssertTrue(followerHandle.waitForExistence(timeout: 25),
                       "Settings should show follower handle @\(followerUsername).")
@@ -218,7 +463,7 @@ final class FollowersFlowUITests: XCTestCase {
                       "Load more button should appear after the first 50 collections.")
         capture("04-owner-profile-load-more")
 
-        loadMoreButton.tap()
+        tapAndVerify(loadMoreButton, in: app, effectTimeout: 15) { !loadMoreButton.exists }
         XCTAssertTrue(loadMoreButton.waitForNonExistence(timeout: 15),
                       "Load more button should disappear once all 55 collections are loaded.")
         XCTAssertFalse(app.staticTexts[collectionName].exists,
@@ -228,20 +473,24 @@ final class FollowersFlowUITests: XCTestCase {
         // 5. Scroll back up and tap Follow -> state shows Requested
         let followButton = app.buttons["profileFollowButton"]
         scrollToTop(app, until: followButton)
-        followButton.tap()
-        XCTAssertTrue(app.buttons.matching(identifier: "profileFollowButton").matching(NSPredicate(format: "label == %@", "Requested")).firstMatch.waitForExistence(timeout: 10),
+        let requestedButton = app.buttons.matching(identifier: "profileFollowButton")
+            .matching(NSPredicate(format: "label == %@", "Requested")).firstMatch
+        tapAndVerify(followButton, in: app, effectTimeout: 10) { requestedButton.exists }
+        XCTAssertTrue(requestedButton.waitForExistence(timeout: 10),
                       "Follow button should transition to Requested.")
         capture("06-follow-requested")
 
         // 6. Navigate back to Settings and sign out
-        app.buttons["userProfileBackButton"].tap()
-        app.buttons["peopleSearchBackButton"].tap()
+        let profileBack = app.buttons["userProfileBackButton"]
+        let searchBack = app.buttons["peopleSearchBackButton"]
+        tapAndVerify(profileBack, in: app) { !profileBack.exists }
+        tapAndVerify(searchBack, in: app) { !searchBack.exists }
         signOutFromSettings(app)
         capture("07-signed-out-follower")
 
         // 7. Sign in as owner -> Notifications inbox shows follower's request -> approve
         signIn(app, email: ownerEmail, password: password)
-        app.buttons["notificationsButton"].tap()
+        tapAndVerify(app.buttons["notificationsButton"], in: app) { app.buttons["Close"].exists }
 
         let requestHandle = app.staticTexts["@\(followerUsername)"]
         XCTAssertTrue(requestHandle.waitForExistence(timeout: 15),
@@ -250,26 +499,26 @@ final class FollowersFlowUITests: XCTestCase {
 
         let approveButton = app.buttons["Approve"].firstMatch
         XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
-        approveButton.tap()
+        tapAndVerify(approveButton, in: app) { !requestHandle.exists }
         XCTAssertTrue(requestHandle.waitForNonExistence(timeout: 10),
                       "Approved follow request should leave the inbox.")
         capture("09-owner-approved")
 
-        app.buttons["Close"].tap()
-        app.buttons["settingsButton"].tap()
+        let closeButton = app.buttons["Close"]
+        tapAndVerify(closeButton, in: app) { !closeButton.exists }
+        tapAndVerify(app.buttons["settingsButton"], in: app) { app.buttons["signOutButton"].exists || app.buttons["settingsFindPeopleRow"].exists }
         signOutFromSettings(app)
         capture("10-signed-out-owner")
 
         // 8. Sign in as follower -> owner profile now lists connections collection
         signIn(app, email: followerEmail, password: password)
-        app.buttons["settingsButton"].tap()
+        tapAndVerify(app.buttons["settingsButton"], in: app) { app.buttons["settingsFindPeopleRow"].exists }
         openProfileViaSearch(app, username: ownerUsername)
 
         let connectionsCollection = app.staticTexts[collectionName]
         if !scrollUntilVisible(connectionsCollection, in: app) {
             if loadMoreButton.exists {
-                loadMoreButton.tap()
-                XCTAssertTrue(loadMoreButton.waitForNonExistence(timeout: 15))
+                tapAndVerify(loadMoreButton, in: app, effectTimeout: 15) { !loadMoreButton.exists }
             }
             _ = scrollUntilVisible(connectionsCollection, in: app)
         }
@@ -278,7 +527,7 @@ final class FollowersFlowUITests: XCTestCase {
         capture("11-connections-collection-visible")
 
         // 9. Open connections collection: "Open card" visible, "Locked card" not present
-        connectionsCollection.tap()
+        tapAndVerify(connectionsCollection, in: app, effectTimeout: 12) { app.staticTexts["Open card"].exists }
         XCTAssertTrue(app.staticTexts["Open card"].waitForExistence(timeout: 15),
                       "Unlocked card 'Open card' should be visible.")
         XCTAssertFalse(app.staticTexts["Locked card"].exists,
@@ -286,14 +535,14 @@ final class FollowersFlowUITests: XCTestCase {
         capture("12-connections-collection-cards")
 
         // 10. Go back, unfollow -> connections collection is gone
-        app.buttons["publicCollectionBackButton"].tap()
+        let collectionBack = app.buttons["publicCollectionBackButton"]
+        tapAndVerify(collectionBack, in: app) { !collectionBack.exists }
         scrollToTop(app, until: followButton)
-        followButton.tap()
-
         let unfollowConfirm = app.alerts.buttons["Unfollow"]
+        tapAndVerify(followButton, in: app) { unfollowConfirm.exists }
         XCTAssertTrue(unfollowConfirm.waitForExistence(timeout: 5),
                       "Unfollow confirmation alert should appear.")
-        unfollowConfirm.tap()
+        tapAndVerify(unfollowConfirm, in: app) { !unfollowConfirm.exists }
 
         XCTAssertTrue(app.buttons.matching(identifier: "profileFollowButton").matching(NSPredicate(format: "label == %@", "Follow")).firstMatch.waitForExistence(timeout: 15),
                       "Follow button should return to Follow after unfollowing.")

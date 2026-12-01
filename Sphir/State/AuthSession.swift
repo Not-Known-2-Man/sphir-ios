@@ -143,8 +143,9 @@ final class AuthSession: ObservableObject {
         // Sign out if the API rejects the token (401).
         NotificationCenter.default.addObserver(
             forName: .sphirUnauthorized, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.handleUnauthorized() }
+        ) { [weak self] note in
+            let token = note.userInfo?["token"] as? String
+            Task { @MainActor in self?.handleUnauthorized(token: token) }
         }
     }
 
@@ -300,8 +301,11 @@ final class AuthSession: ObservableObject {
     }
 
     /// Internal so tests can drive the 401 path without the global notification.
-    func handleUnauthorized() {
+    /// `token` is the one the rejected request used: if a newer token was saved
+    /// since, the 401 is stale and the session stays.
+    func handleUnauthorized(token: String? = nil) {
         guard isLoggedIn else { return }
+        if let token, let stored = KeychainService.load(.accessToken), stored != token { return }
         clearSession()   // Keychain already cleared by NetworkService.
     }
 

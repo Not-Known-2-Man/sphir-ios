@@ -129,6 +129,8 @@ final class NetworkService {
         request.setValue("https://sphir.io",  forHTTPHeaderField: "Origin")
         request.setValue("https://sphir.io/", forHTTPHeaderField: "Referer")
 
+        // Token this request is sent with; a 401 only counts if it is still stored.
+        let requestToken = authorized ? KeychainService.load(.accessToken) : nil
         if authorized {
             // Authorization: Bearer <access_token>  +  uid: <uid>
             for (header, value) in KeychainService.authHeaders {
@@ -163,8 +165,16 @@ final class NetworkService {
 
         if http.statusCode == 401 {
             if authorized {
-                KeychainService.clear()
-                notificationCenter.post(name: .sphirUnauthorized, object: nil)
+                // A stale token (replaced or cleared since the request was built)
+                // must not wipe the newer session.
+                if KeychainService.load(.accessToken) == requestToken {
+                    KeychainService.clear()
+                    notificationCenter.post(
+                        name: .sphirUnauthorized,
+                        object: nil,
+                        userInfo: requestToken.map { ["token": $0] }
+                    )
+                }
                 throw NetworkError.unauthorized
             } else {
                 throw NetworkError.invalidCredentials
