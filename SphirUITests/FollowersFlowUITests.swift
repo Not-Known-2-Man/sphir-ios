@@ -256,6 +256,20 @@ final class FollowersFlowUITests: XCTestCase {
             if savePasswordSheetIsPresent(app) {
                 dismissSavePasswordPrompt(app, timeout: 2)
             }
+            // Wait (bounded) for the element to be hittable: taps during a screen transition are swallowed.
+            let hittableDeadline = Date().addingTimeInterval(5)
+            while !(element.exists && element.isHittable) && Date() < hittableDeadline && !effect() {
+                usleep(200_000)
+            }
+            if effect() { return }
+            // Let scroll deceleration / transitions finish: wait until the frame is unchanged between samples.
+            var lastFrame = element.exists ? element.frame : .zero
+            for _ in 0..<10 {
+                usleep(250_000)
+                let frame = element.exists ? element.frame : .zero
+                if frame == lastFrame { break }
+                lastFrame = frame
+            }
             if element.exists && element.isHittable {
                 element.tap()
             }
@@ -300,7 +314,9 @@ final class FollowersFlowUITests: XCTestCase {
 
         let settingsButton = app.buttons["settingsButton"]
         if settingsButton.waitForExistence(timeout: 10) {
-            settingsButton.tap()
+            tapAndVerify(settingsButton, in: app) {
+                app.buttons["signOutButton"].exists || app.buttons["settingsFindPeopleRow"].exists
+            }
             signOutFromSettings(app)
         }
     }
@@ -348,10 +364,10 @@ final class FollowersFlowUITests: XCTestCase {
         focus(passwordField)
         passwordField.typeText(password)
 
-        app.buttons["authSubmitButton"].tap()
-
+        let submit = app.buttons["authSubmitButton"]
         let addCard = app.buttons["addCardButton"]
         let getStarted = app.buttons["getStartedButton"]
+        tapAndVerify(submit, in: app, effectTimeout: 15) { addCard.exists || getStarted.exists }
         let start = Date()
         while !addCard.exists && !getStarted.exists && Date().timeIntervalSince(start) < 25 {
             usleep(250_000)
@@ -365,15 +381,10 @@ final class FollowersFlowUITests: XCTestCase {
     private func openProfileViaSearch(_ app: XCUIApplication, username: String) {
         let findPeople = app.buttons["settingsFindPeopleRow"]
         XCTAssertTrue(findPeople.waitForExistence(timeout: 8), "Find people row should exist in Settings.")
-        findPeople.tap()
-
         let searchField = app.textFields["peopleSearchField"]
-        if !searchField.waitForExistence(timeout: 5), findPeople.exists {
-            findPeople.tap() // the first tap can be swallowed while the Settings sheet settles
-        }
+        tapAndVerify(findPeople, in: app) { searchField.exists }
         XCTAssertTrue(searchField.waitForExistence(timeout: 8), "People search field should appear.")
-        searchField.tap()
-        if !app.keyboards.element.waitForExistence(timeout: 2) { searchField.tap() }
+        focus(searchField)
         searchField.typeText(username)
         if (searchField.value as? String) != username {
             // Keystrokes can be dropped right after the keyboard appears; retype once.
@@ -383,6 +394,14 @@ final class FollowersFlowUITests: XCTestCase {
         }
 
         let resultRow = app.staticTexts["@\(username)"]
+        // The app can show a transient "Couldn't reach Sphir" for a search; clear and retype to search again.
+        let clearButton = app.buttons["xmark.circle.fill"]
+        for _ in 0..<2 where !resultRow.waitForExistence(timeout: 8) {
+            guard clearButton.exists && clearButton.isHittable else { break }
+            clearButton.tap()
+            focus(searchField)
+            searchField.typeText(username)
+        }
         XCTAssertTrue(resultRow.waitForExistence(timeout: 15), "Search should return @\(username).")
         let followButton = app.buttons["profileFollowButton"]
         tapAndVerify(resultRow, in: app, effectTimeout: 12) { followButton.exists }
@@ -444,7 +463,7 @@ final class FollowersFlowUITests: XCTestCase {
                       "Load more button should appear after the first 50 collections.")
         capture("04-owner-profile-load-more")
 
-        loadMoreButton.tap()
+        tapAndVerify(loadMoreButton, in: app, effectTimeout: 15) { !loadMoreButton.exists }
         XCTAssertTrue(loadMoreButton.waitForNonExistence(timeout: 15),
                       "Load more button should disappear once all 55 collections are loaded.")
         XCTAssertFalse(app.staticTexts[collectionName].exists,
@@ -454,14 +473,18 @@ final class FollowersFlowUITests: XCTestCase {
         // 5. Scroll back up and tap Follow -> state shows Requested
         let followButton = app.buttons["profileFollowButton"]
         scrollToTop(app, until: followButton)
-        followButton.tap()
-        XCTAssertTrue(app.buttons.matching(identifier: "profileFollowButton").matching(NSPredicate(format: "label == %@", "Requested")).firstMatch.waitForExistence(timeout: 10),
+        let requestedButton = app.buttons.matching(identifier: "profileFollowButton")
+            .matching(NSPredicate(format: "label == %@", "Requested")).firstMatch
+        tapAndVerify(followButton, in: app, effectTimeout: 10) { requestedButton.exists }
+        XCTAssertTrue(requestedButton.waitForExistence(timeout: 10),
                       "Follow button should transition to Requested.")
         capture("06-follow-requested")
 
         // 6. Navigate back to Settings and sign out
-        app.buttons["userProfileBackButton"].tap()
-        app.buttons["peopleSearchBackButton"].tap()
+        let profileBack = app.buttons["userProfileBackButton"]
+        let searchBack = app.buttons["peopleSearchBackButton"]
+        tapAndVerify(profileBack, in: app) { !profileBack.exists }
+        tapAndVerify(searchBack, in: app) { !searchBack.exists }
         signOutFromSettings(app)
         capture("07-signed-out-follower")
 
@@ -481,7 +504,8 @@ final class FollowersFlowUITests: XCTestCase {
                       "Approved follow request should leave the inbox.")
         capture("09-owner-approved")
 
-        app.buttons["Close"].tap()
+        let closeButton = app.buttons["Close"]
+        tapAndVerify(closeButton, in: app) { !closeButton.exists }
         tapAndVerify(app.buttons["settingsButton"], in: app) { app.buttons["signOutButton"].exists || app.buttons["settingsFindPeopleRow"].exists }
         signOutFromSettings(app)
         capture("10-signed-out-owner")
@@ -494,8 +518,7 @@ final class FollowersFlowUITests: XCTestCase {
         let connectionsCollection = app.staticTexts[collectionName]
         if !scrollUntilVisible(connectionsCollection, in: app) {
             if loadMoreButton.exists {
-                loadMoreButton.tap()
-                XCTAssertTrue(loadMoreButton.waitForNonExistence(timeout: 15))
+                tapAndVerify(loadMoreButton, in: app, effectTimeout: 15) { !loadMoreButton.exists }
             }
             _ = scrollUntilVisible(connectionsCollection, in: app)
         }
@@ -504,7 +527,7 @@ final class FollowersFlowUITests: XCTestCase {
         capture("11-connections-collection-visible")
 
         // 9. Open connections collection: "Open card" visible, "Locked card" not present
-        connectionsCollection.tap()
+        tapAndVerify(connectionsCollection, in: app, effectTimeout: 12) { app.staticTexts["Open card"].exists }
         XCTAssertTrue(app.staticTexts["Open card"].waitForExistence(timeout: 15),
                       "Unlocked card 'Open card' should be visible.")
         XCTAssertFalse(app.staticTexts["Locked card"].exists,
@@ -512,14 +535,14 @@ final class FollowersFlowUITests: XCTestCase {
         capture("12-connections-collection-cards")
 
         // 10. Go back, unfollow -> connections collection is gone
-        app.buttons["publicCollectionBackButton"].tap()
+        let collectionBack = app.buttons["publicCollectionBackButton"]
+        tapAndVerify(collectionBack, in: app) { !collectionBack.exists }
         scrollToTop(app, until: followButton)
-        followButton.tap()
-
         let unfollowConfirm = app.alerts.buttons["Unfollow"]
+        tapAndVerify(followButton, in: app) { unfollowConfirm.exists }
         XCTAssertTrue(unfollowConfirm.waitForExistence(timeout: 5),
                       "Unfollow confirmation alert should appear.")
-        unfollowConfirm.tap()
+        tapAndVerify(unfollowConfirm, in: app) { !unfollowConfirm.exists }
 
         XCTAssertTrue(app.buttons.matching(identifier: "profileFollowButton").matching(NSPredicate(format: "label == %@", "Follow")).firstMatch.waitForExistence(timeout: 15),
                       "Follow button should return to Follow after unfollowing.")
