@@ -20,6 +20,7 @@ final class FollowersFlowUITests: XCTestCase {
     private var password = ""
     private var collectionName = ""
     private var apiBaseURL = URL(string: "http://localhost:3000")!
+    private var didDismissSavePasswordForCurrentSignIn = false
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -218,33 +219,55 @@ final class FollowersFlowUITests: XCTestCase {
         add(a)
     }
 
-    /// Taps "Not Now" (or Spanish "Ahora no") on the system "Save password?" prompt if it appears.
-    private func dismissSavePasswordPrompt(_ app: XCUIApplication, timeout: TimeInterval = 6) {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private func savePasswordDismissButton(in app: XCUIApplication) -> XCUIElement {
         let predicate = NSPredicate(format: "label IN %@", ["Not Now", "Ahora no"])
-        let candidates = [
-            app.buttons.matching(predicate).firstMatch,
-            springboard.buttons.matching(predicate).firstMatch
-        ]
+        return app.buttons.matching(predicate).firstMatch
+    }
 
-        // The sheet can appear a few seconds after the dashboard, so poll both processes.
+    private func tapSavePasswordDismissButtonIfHittable(_ button: XCUIElement) -> Bool {
+        guard button.exists else { return false }
+        if !button.isHittable {
+            let hittableDeadline = Date().addingTimeInterval(1.0)
+            while button.exists && !button.isHittable && Date() < hittableDeadline {
+                usleep(100_000)
+            }
+        }
+        guard button.exists && button.isHittable else { return false }
+        button.tap()
+        let disappearDeadline = Date().addingTimeInterval(1.5)
+        while button.exists && Date() < disappearDeadline {
+            usleep(100_000)
+        }
+        let dismissed = !button.exists
+        if dismissed {
+            didDismissSavePasswordForCurrentSignIn = true
+        }
+        return dismissed
+    }
+
+    /// Waits once after sign-in up to `timeout` for the in-app "Save password?" prompt ("Not Now" / "Ahora no")
+    /// and dismisses it if it appears.
+    private func dismissSavePasswordPrompt(_ app: XCUIApplication, timeout: TimeInterval = 8) {
+        let button = savePasswordDismissButton(in: app)
+        // The sheet lives in the app process and can appear a few seconds after the dashboard loads.
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            if let button = candidates.first(where: { $0.exists && $0.isHittable }) {
-                button.tap()
+            if tapSavePasswordDismissButtonIfHittable(button) {
                 return
             }
-            usleep(250_000)
+            usleep(200_000)
         } while Date() < deadline
     }
 
-    /// True when a system "Save password?" sheet is currently on screen (app or springboard).
+    /// True when the in-app "Save password?" prompt ("Not Now" / "Ahora no") is currently on screen.
     private func savePasswordSheetIsPresent(_ app: XCUIApplication) -> Bool {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let predicate = NSPredicate(format: "label IN %@", ["Not Now", "Ahora no"])
-        return app.sheets.count > 0
-            || app.buttons.matching(predicate).firstMatch.exists
-            || springboard.buttons.matching(predicate).firstMatch.exists
+        savePasswordDismissButton(in: app).exists
+    }
+
+    /// Dismisses the "Save password?" prompt only if its button already exists (no multi-second wait).
+    private func dismissSavePasswordPromptIfPresent(_ app: XCUIApplication) {
+        let button = savePasswordDismissButton(in: app)
+        _ = tapSavePasswordDismissButtonIfHittable(button)
     }
 
     /// Taps `element` and verifies the tap had its effect (`effect` becomes true). A tap swallowed by the
@@ -254,7 +277,7 @@ final class FollowersFlowUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) should exist.")
         for _ in 0..<attempts {
             if savePasswordSheetIsPresent(app) {
-                dismissSavePasswordPrompt(app, timeout: 2)
+                dismissSavePasswordPromptIfPresent(app)
             }
             // Wait (bounded) for the element to be hittable: taps during a screen transition are swallowed.
             let hittableDeadline = Date().addingTimeInterval(5)
@@ -269,6 +292,9 @@ final class FollowersFlowUITests: XCTestCase {
                 let frame = element.exists ? element.frame : .zero
                 if frame == lastFrame { break }
                 lastFrame = frame
+            }
+            if savePasswordSheetIsPresent(app) {
+                dismissSavePasswordPromptIfPresent(app)
             }
             if element.exists && element.isHittable {
                 element.tap()
@@ -296,8 +322,8 @@ final class FollowersFlowUITests: XCTestCase {
         let getStarted = app.buttons["getStartedButton"]
         if getStarted.waitForExistence(timeout: 3) {
             for _ in 0..<5 where getStarted.exists {
-                if !getStarted.isHittable {
-                    dismissSavePasswordPrompt(app)
+                if !getStarted.isHittable && savePasswordSheetIsPresent(app) {
+                    dismissSavePasswordPromptIfPresent(app)
                 }
                 if getStarted.isHittable {
                     getStarted.tap()
@@ -329,7 +355,7 @@ final class FollowersFlowUITests: XCTestCase {
         XCTAssertTrue(signOut.waitForExistence(timeout: 8), "Sign Out button should be visible in Settings.")
         let emailField = app.textFields["authEmailField"]
         for _ in 0..<3 where !emailField.exists {
-            if savePasswordSheetIsPresent(app) { dismissSavePasswordPrompt(app, timeout: 2) }
+            if savePasswordSheetIsPresent(app) { dismissSavePasswordPromptIfPresent(app) }
             if signOut.exists && signOut.isHittable { signOut.tap() }
             let alertConfirm = app.alerts.buttons["Sign Out"]
             if alertConfirm.waitForExistence(timeout: 2) {
@@ -354,6 +380,7 @@ final class FollowersFlowUITests: XCTestCase {
     }
 
     private func signIn(_ app: XCUIApplication, email: String, password: String) {
+        didDismissSavePasswordForCurrentSignIn = false
         let emailField = app.textFields["authEmailField"]
         XCTAssertTrue(emailField.waitForExistence(timeout: 15), "Sign-in email field should appear.")
         focus(emailField)
@@ -375,7 +402,9 @@ final class FollowersFlowUITests: XCTestCase {
         dismissOnboardingIfNeeded(app)
 
         XCTAssertTrue(addCard.waitForExistence(timeout: 25), "Dashboard should appear after sign-in.")
-        dismissSavePasswordPrompt(app)
+        if !didDismissSavePasswordForCurrentSignIn {
+            dismissSavePasswordPrompt(app)
+        }
     }
 
     private func openProfileViaSearch(_ app: XCUIApplication, username: String) {
