@@ -25,9 +25,87 @@ enum KeychainService {
     /// to exercise the default-group fallback.
     static let sharedAccessGroup: String? = "group.com.sphir.shared"
 
+    /// Serializes all credential read/write/clear operations so compare-and-clear
+    /// cannot interleave with a concurrent session save.
+    private static let lock = NSLock()
+
     // MARK: - CRUD
 
     static func save(_ value: String, for key: Key) {
+        lock.withLock {
+            saveUnlocked(value, for: key)
+        }
+    }
+
+    // `service`/`group` default to the statics above; tests pass their own so
+    // they never mutate shared global state.
+    static func load(_ key: Key, service: String = KeychainService.service,
+                     group sharedGroup: String? = KeychainService.sharedAccessGroup) -> String? {
+        lock.withLock {
+            loadUnlocked(key, service: service, group: sharedGroup)
+        }
+    }
+
+    static func delete(_ key: Key, service: String = KeychainService.service,
+                       group sharedGroup: String? = KeychainService.sharedAccessGroup) {
+        lock.withLock {
+            deleteUnlocked(key, service: service, group: sharedGroup)
+        }
+    }
+
+    // MARK: - Convenience
+
+    static func saveCredentials(accessToken: String, uid: String, client: String? = nil) {
+        lock.withLock {
+            saveUnlocked(accessToken, for: .accessToken)
+            saveUnlocked(uid, for: .uid)
+            if let client { saveUnlocked(client, for: .client) }
+        }
+    }
+
+    static func clear() {
+        lock.withLock {
+            clearUnlocked()
+        }
+    }
+
+    /// Atomically clears all credentials iff the currently stored access token
+    /// matches `token`. Returns `true` when credentials were cleared.
+    static func clearIfAccessToken(_ token: String?) -> Bool {
+        lock.withLock {
+            guard loadUnlocked(.accessToken) == token else { return false }
+            clearUnlocked()
+            return true
+        }
+    }
+
+    static var hasCredentials: Bool {
+        // Mock UI-test runs share the simulator Keychain with real sessions;
+        // without this guard they synced mock data into the real account.
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("UITEST") || args.contains("LOGGED_OUT") { return false }
+        return lock.withLock {
+            loadUnlocked(.accessToken) != nil && loadUnlocked(.uid) != nil
+        }
+    }
+
+    /// Auth headers to attach to protected requests.
+    static var authHeaders: [String: String] {
+        lock.withLock {
+            guard let token = loadUnlocked(.accessToken),
+                  let uid = loadUnlocked(.uid) else { return [:] }
+            var headers = [
+                "Authorization": "Bearer \(token)",
+                "uid": uid
+            ]
+            if let client = loadUnlocked(.client) { headers["client"] = client }
+            return headers
+        }
+    }
+
+    // MARK: - Private
+
+    private static func saveUnlocked(_ value: String, for key: Key) {
         guard let data = value.data(using: .utf8) else { return }
         if writeShared(data, key: key) {
             // Drop any legacy copy so there is a single source of truth.
@@ -40,10 +118,8 @@ enum KeychainService {
         SecItemAdd(query as CFDictionary, nil)
     }
 
-    // `service`/`group` default to the statics above; tests pass their own so
-    // they never mutate shared global state.
-    static func load(_ key: Key, service: String = KeychainService.service,
-                     group sharedGroup: String? = KeychainService.sharedAccessGroup) -> String? {
+    private static func loadUnlocked(_ key: Key, service: String = KeychainService.service,
+                                     group sharedGroup: String? = KeychainService.sharedAccessGroup) -> String? {
         if let group = sharedGroup,
            let value = read(baseQuery(for: key, group: group, service: service)) {
             return value
@@ -54,47 +130,17 @@ enum KeychainService {
         return legacy
     }
 
-    static func delete(_ key: Key, service: String = KeychainService.service,
-                       group sharedGroup: String? = KeychainService.sharedAccessGroup) {
+    private static func deleteUnlocked(_ key: Key, service: String = KeychainService.service,
+                                       group sharedGroup: String? = KeychainService.sharedAccessGroup) {
         if let group = sharedGroup {
             SecItemDelete(baseQuery(for: key, group: group, service: service) as CFDictionary)
         }
         SecItemDelete(baseQuery(for: key, group: nil, service: service) as CFDictionary)
     }
 
-    // MARK: - Convenience
-
-    static func saveCredentials(accessToken: String, uid: String, client: String? = nil) {
-        save(accessToken, for: .accessToken)
-        save(uid, for: .uid)
-        if let client { save(client, for: .client) }
+    private static func clearUnlocked() {
+        Key.allCases.forEach { deleteUnlocked($0) }
     }
-
-    static func clear() {
-        Key.allCases.forEach { delete($0) }
-    }
-
-    static var hasCredentials: Bool {
-        // Mock UI-test runs share the simulator Keychain with real sessions;
-        // without this guard they synced mock data into the real account.
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("UITEST") || args.contains("LOGGED_OUT") { return false }
-        return load(.accessToken) != nil && load(.uid) != nil
-    }
-
-    /// Auth headers to attach to protected requests.
-    static var authHeaders: [String: String] {
-        guard let token = load(.accessToken),
-              let uid = load(.uid) else { return [:] }
-        var headers = [
-            "Authorization": "Bearer \(token)",
-            "uid": uid
-        ]
-        if let client = load(.client) { headers["client"] = client }
-        return headers
-    }
-
-    // MARK: - Private
 
     /// Moves a legacy item into the shared group; the legacy item is deleted
     /// only after the shared write succeeded.

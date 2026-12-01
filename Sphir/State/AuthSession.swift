@@ -306,16 +306,20 @@ final class AuthSession: ObservableObject {
     func handleUnauthorized(token: String? = nil) {
         guard isLoggedIn else { return }
         if let token, let stored = KeychainService.load(.accessToken), stored != token { return }
-        clearSession()   // Keychain already cleared by NetworkService.
+        // NetworkService already cleared the rejected token atomically; only reset
+        // in-memory/profile state so an unconditional clear cannot wipe a newer sign-in.
+        clearSession(clearCredentials: false)
     }
 
-    private func clearSession() {
+    private func clearSession(clearCredentials: Bool = true) {
         isLoggedIn = false
         isGuest = false
         userName = ""
         userEmail = ""
         username = nil
-        clearKeychain()
+        if clearCredentials {
+            clearKeychain()
+        }
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
         defaults.removeObject(forKey: usernameKey)
