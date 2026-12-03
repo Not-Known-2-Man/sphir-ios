@@ -27,6 +27,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         // The first mock collection ("Reading List") starts at 12 items.
         XCTAssertTrue(
@@ -85,6 +86,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         for title in ["First Card", "Second Card"] {
             let addCard = app.buttons["addCardButton"]
@@ -115,6 +117,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         // The dashboard starts with 4 mock collections.
         XCTAssertTrue(
@@ -155,6 +158,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         // Dashboard → open a collection.
         let collection = app.staticTexts["Reading List"]
@@ -189,6 +193,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         XCTAssertTrue(app.staticTexts["Reading List"].waitForExistence(timeout: 5))
 
@@ -216,6 +221,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         app.staticTexts["Reading List"].tap()
         XCTAssertTrue(app.staticTexts["Articles and posts saved for later."].waitForExistence(timeout: 8))
@@ -254,6 +260,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         // The collection tile on the dashboard offers Share.
         let collectionMenu = app.buttons["collectionActionsMenu"].firstMatch
@@ -282,6 +289,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         app.staticTexts["Reading List"].tap()
         XCTAssertTrue(app.staticTexts["Articles and posts saved for later."].waitForExistence(timeout: 5))
@@ -429,6 +437,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         app.buttons["notificationsButton"].tap()
         XCTAssertTrue(
@@ -444,6 +453,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         app.buttons["addCardButton"].tap()
         // One field for any link; the preview card fills in the title.
@@ -469,6 +479,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         app.buttons["addCardButton"].tap()
         let urlField = app.textFields["cardURLField"]
@@ -530,6 +541,7 @@ final class SphirUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
+        app.showCollectionsTab()
 
         XCTAssertTrue(app.staticTexts["Reading List"].waitForExistence(timeout: 5))
 
@@ -555,5 +567,15 @@ final class SphirUITests: XCTestCase {
         measure(metrics: [XCTApplicationLaunchMetric()]) {
             XCUIApplication().launch()
         }
+    }
+}
+
+extension XCUIApplication {
+    /// The dashboard opens on My clips (odd/tasks/clips.md T5); the mock collections live on the
+    /// Collections tab.
+    func showCollectionsTab(file: StaticString = #filePath, line: UInt = #line) {
+        let tab = buttons["Collections"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "The dashboard should show the Collections tab.", file: file, line: line)
+        tab.tap()
     }
 }
