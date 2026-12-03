@@ -5886,6 +5886,23 @@
           }
         }
       }
+    },
+    "Pick at least one collection to keep this clip.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick at least one collection to keep this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige al menos una colección para conservar este clip."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

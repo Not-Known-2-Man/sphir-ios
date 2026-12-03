@@ -126,6 +126,20 @@ struct ClipDraft: Equatable {
         contentKind = preview.contentKind
     }
 
+    /// A saved clip opened from My clips: its own data, no new preview.
+    init(card: Card) {
+        url = card.content
+        title = card.title
+        description = card.description
+        imageURL = card.imageURL
+        type = card.cardType
+        tags = card.tags
+        price = card.price
+        site = card.site
+        published = card.published
+        contentKind = card.contentKind
+    }
+
     /// On-device fallback (not signed in, offline, API error): type from domain
     /// rules only; nothing is invented.
     init(fallbackURL: String, title: String = "", description: String = "", imageURL: String? = nil) {

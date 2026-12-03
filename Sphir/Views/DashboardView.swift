@@ -9,17 +9,20 @@ import SwiftUI
 
 struct DashboardView: View {
 
-    /// Which top-level tab is active.
-    private enum DashboardTab: String, CaseIterable {
+    /// Which top-level tab is active, in display order: My clips first (Alissa's mockup).
+    enum DashboardTab: String, CaseIterable {
+        case clips = "My clips"
         case collections = "Collections"
         case groups = "Groups"
-        case clips = "My clips"
     }
+
+    /// The dashboard opens on My clips.
+    static let initialTab: DashboardTab = .clips
 
     @EnvironmentObject private var appStore: AppStore
     @EnvironmentObject private var router: NavigationRouter
     @EnvironmentObject private var session: AuthSession
-    @State private var selectedTab: DashboardTab = .collections
+    @State private var selectedTab: DashboardTab = DashboardView.initialTab
     @State private var searchText: String = ""
     @State private var kindFilter: ContentKind?
     @State private var showCollectionFlow = false

@@ -780,6 +780,18 @@ final class AppStore: ObservableObject {
         return true
     }
 
+    /// Sphir Clip opened from My clips: saves the user's edits first (the card is still
+    /// a clip if that fails), then files it in the collections, which makes it a regular card.
+    func saveClip(_ clip: Card, edited: Card, imageChanged: Bool, folderServerIDs: [String]) async -> Bool {
+        guard hasCredentials(), let serverID = clip.serverID, !folderServerIDs.isEmpty else { return false }
+        do {
+            try await updateCardImageAPI(serverID, edited, imageChanged ? .replaced : .unchanged)
+        } catch {
+            return false
+        }
+        return await promoteClip(clip, folderServerIDs: folderServerIDs)
+    }
+
     /// "Delete clip": gone from the list at once; it comes back if the API fails.
     func deleteClip(_ clip: Card) async {
         guard let serverID = clip.serverID, let index = clips.firstIndex(where: { $0.serverID == serverID }) else { return }

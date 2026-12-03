@@ -34,7 +34,7 @@ struct MyClipsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await appStore.loadClips() }
         .sheet(item: $openClip) { clip in
-            ClipDetailView(clip: clip).environmentObject(appStore)
+            ClipDetailView(clip: clip, store: appStore)
         }
     }
 }
@@ -56,11 +56,21 @@ struct ClipRowView: View {
                     .font(SphirFont.body(15, weight: .semibold))
                     .foregroundColor(SphirColor.textPrimary)
                     .lineLimit(2)
+                if !clip.site.isEmpty {
+                    Text(clip.site)
+                        .font(SphirFont.body(12))
+                        .foregroundColor(SphirColor.mutedText)
+                        .lineLimit(1)
+                }
                 if let expires = clip.clipExpiresAt {
                     ClipSunsetLabel(expiresAt: expires, now: now)
                 }
             }
             Spacer(minLength: 0)
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(SphirColor.mutedText)
+                .accessibilityHidden(true)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))

@@ -10,6 +10,7 @@
 import Testing
 import Foundation
 import CoreData
+import UIKit
 @testable import Sphir
 
 private func object(_ data: Data) throws -> [String: Any] {
@@ -227,12 +228,14 @@ struct MyClipsStoreTests {
         setFolders: @escaping AppStore.FolderSetter = { _, _ in throw Boom() },
         createClip: @escaping AppStore.ClipCreator = { _ in throw Boom() },
         deleted: @escaping (String) -> Void = { _ in },
-        deleteFails: Bool = false
+        deleteFails: Bool = false,
+        updated: @escaping AppStore.CardImageUpdater = { _, _, _ in throw Boom() }
     ) -> AppStore {
         AppStore(context: PersistenceController(inMemory: true).container.viewContext, seedIfEmpty: false,
                  createFolder: { name, _, _ in Collection(name: name, cardCount: 0, serverID: "3") },
                  createCard: { _, _ in throw Boom() },
                  hasCredentials: { true },
+                 updateCardImageAPI: updated,
                  deleteCardAPI: { id in deleted(id); if deleteFails { throw Boom() } },
                  fetchClips: fetchClips, setFoldersAPI: setFolders, createClipAPI: createClip)
     }
@@ -339,5 +342,172 @@ struct MyClipsStoreTests {
         #expect(body["clip"] as? Bool == true)
         #expect(body["folder_id"] == nil)
         #expect(!SharedInbox.loadPendingCards().map(\.id).contains(clipID))
+    }
+}
+
+// MARK: - Sphir Clip opened from My clips (Alissa's mockup, panels 2-3)
+
+extension MyClipsStoreTests {
+    @Test func saveClipSendsTheEditsThenFilesIt() async throws {
+        var calls: [String] = []
+        var sentTitle: String?
+        var sentChange: CardImageChange?
+        let clip = try dto(clipJSON("62", "Book"))
+        let store = makeStore(
+            fetchClips: { [clip] },
+            setFolders: { id, _ in
+                calls.append("folders:\(id)")
+                return try dto(#"{"id":"62","title":"Book 2","folder_id":"3","folder_ids":["3"],"clip_expires_at":null}"#)
+            },
+            updated: { id, card, change in calls.append("update:\(id)"); sentTitle = card.title; sentChange = change })
+        await store.loadClips()
+        let original = try #require(store.clips.first)
+        var edited = original
+        edited.title = "Book 2"
+
+        let ok = await store.saveClip(original, edited: edited, imageChanged: false, folderServerIDs: ["3"])
+
+        #expect(ok)
+        #expect(calls == ["update:62", "folders:62"])
+        #expect(sentTitle == "Book 2")
+        #expect(sentChange == .unchanged)
+        #expect(store.clips.isEmpty)
+        #expect(store.cards.first { $0.serverID == "62" }?.title == "Book 2")
+    }
+
+    @Test func failedEditKeepsTheClipAndSkipsTheCollections() async throws {
+        var folderCalls = 0
+        let clip = try dto(clipJSON("63", "Kept"))
+        let store = makeStore(fetchClips: { [clip] },
+                              setFolders: { _, _ in folderCalls += 1; return try dto(#"{"id":"63","title":"Kept"}"#) })
+        await store.loadClips()
+        let original = try #require(store.clips.first)
+
+        let ok = await store.saveClip(original, edited: original, imageChanged: false, folderServerIDs: ["3"])
+
+        #expect(ok == false)
+        #expect(folderCalls == 0)
+        #expect(store.clips.map(\.serverID) == ["63"])
+    }
+}
+
+@MainActor
+@Suite(.serialized)
+struct ClipPromoteFlowTests {
+    private struct Boom: Error {}
+
+    private func reef() throws -> Card {
+        try dto(#"{"id":"80","title":"Reef","description":"Coral","website":"https://example.com/reef","og_image":"https://img.test/reef.jpg","tags":["sea"],"site":"example.com","clip_expires_at":"2026-12-31T10:20:30Z"}"#).toCard()
+    }
+
+    private func makeModel(_ clip: Card,
+                           promote: @escaping @MainActor (Card, Bool, [String]) async -> Bool = { _, _, _ in true },
+                           delete: @escaping @MainActor () async -> Void = {}) -> ClipFlowModel {
+        let model = ClipFlowModel(
+            content: SharedContent(urlString: clip.content), sharedCollections: [], inApp: true, signedIn: false,
+            queue: { _ in UUID() }, uploadImage: { _ in "https://img.test/new.jpg" },
+            createCardRequest: { _ in throw Boom() },
+            promoting: clip, promoteClip: promote, deleteClip: delete)
+        return model
+    }
+
+    private func ready(_ model: ClipFlowModel) {
+        model.phase = .preview
+        model.collections = [ClipCollection(name: "Unfiled Cards", serverID: "1", localID: nil),
+                             ClipCollection(name: "Reading", serverID: "2", localID: nil)]
+    }
+
+    @Test func opensTheClipWithoutAPreviewAndNothingPicked() async throws {
+        let model = makeModel(try reef())
+
+        await model.start()
+
+        #expect(model.phase == .preview)
+        #expect(model.isPromoting)
+        #expect(model.draft.title == "Reef")
+        #expect(model.draft.description == "Coral")
+        #expect(model.draft.url == "https://example.com/reef")
+        #expect(model.draft.imageURL == "https://img.test/reef.jpg")
+        #expect(model.draft.tags == ["sea"])
+        #expect(model.selectedIDs.isEmpty)
+        #expect(model.savesAsClip == false)
+        #expect(model.canSave == false)
+    }
+
+    @Test func saveWithoutACollectionDoesNothing() async throws {
+        var calls = 0
+        let model = makeModel(try reef(), promote: { _, _, _ in calls += 1; return true })
+        ready(model)
+
+        await model.save()
+
+        #expect(calls == 0)
+        #expect(model.closed == false)
+        #expect(model.phase == .preview)
+    }
+
+    @Test func saveSendsTheEditsAndEveryPickedCollection() async throws {
+        var sent: (Card, Bool, [String])?
+        let model = makeModel(try reef(), promote: { sent = ($0, $1, $2); return true })
+        ready(model)
+        model.draft.title = "Reef edited"
+        model.selectedIDs = ["2", "1"]
+        #expect(model.canSave)
+
+        await model.save()
+
+        let (card, imageChanged, ids) = try #require(sent)
+        #expect(card.title == "Reef edited")
+        #expect(card.serverID == "80")
+        #expect(card.content == "https://example.com/reef")
+        #expect(imageChanged == false)
+        #expect(ids == ["2", "1"])
+        #expect(model.closed)
+    }
+
+    @Test func pickedImageIsUploadedBeforeSaving() async throws {
+        var sent: (Card, Bool, [String])?
+        let model = makeModel(try reef(), promote: { sent = ($0, $1, $2); return true })
+        ready(model)
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        model.pickImage(jpeg)
+        model.selectedIDs = ["1"]
+
+        await model.save()
+
+        #expect(sent?.0.imageURL == "https://img.test/new.jpg")
+        #expect(sent?.1 == true)
+    }
+
+    @Test func failedSaveKeepsTheClipOpen() async throws {
+        let model = makeModel(try reef(), promote: { _, _, _ in false })
+        ready(model)
+        model.selectedIDs = ["1"]
+
+        await model.save()
+
+        #expect(model.closed == false)
+        #expect(model.phase == .preview)
+        #expect(model.banner == "Couldn't save the clip. Try again.")
+    }
+
+    @Test func deleteClipDeletesAndCloses() async throws {
+        var deletes = 0
+        let model = makeModel(try reef(), delete: { deletes += 1 })
+        ready(model)
+
+        await model.deleteClip()
+
+        #expect(deletes == 1)
+        #expect(model.closed)
+    }
+}
+
+struct DashboardTabOrderTests {
+    @Test func myClipsComesFirstAndIsTheStartingTab() {
+        #expect(DashboardView.DashboardTab.allCases == [.clips, .collections, .groups])
+        #expect(DashboardView.initialTab == .clips)
     }
 }
