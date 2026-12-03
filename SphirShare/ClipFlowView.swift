@@ -87,12 +87,12 @@ final class ClipFlowModel: ObservableObject {
 
     func isSelected(_ collection: ClipCollection) -> Bool { selectedIDs.contains(collection.id) }
 
-    /// The share extension with no collection picked saves to My clips; the
-    /// app's +Card always makes a regular card.
-    var savesAsClip: Bool { !inApp && selectedIDs.isEmpty }
+    /// No collection picked saves to My clips, in the share extension and the
+    /// app's +Card alike; a picked collection makes a regular card.
+    var savesAsClip: Bool { selectedIDs.isEmpty }
 
     func toggle(_ collection: ClipCollection) {
-        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs, allowsEmpty: !inApp)
+        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs, allowsEmpty: true)
     }
 
     /// "+ New collection": creates it, adds it to the chips and selects it. The
@@ -157,10 +157,8 @@ final class ClipFlowModel: ObservableObject {
         let (preview, folders) = await (previewResult, folderResult)
 
         collections = folders
-        // The share extension starts on My clips (nothing picked).
-        selectedIDs = !inApp ? [] : FolderSelection.preselect(suggested: preview?.suggestedCollectionID,
-                                                lastUsed: SharedInbox.lastClipCollection,
-                                                available: folders.map(\.id)).map { [$0] } ?? []
+        // Both the share extension and the app's +Card start on My clips (nothing picked).
+        selectedIDs = []
         if let preview {
             draft = ClipDraft(preview: preview, fallbackURL: url)
             alreadyOnSphir = preview.alreadyOnSphir

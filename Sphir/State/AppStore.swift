@@ -190,6 +190,18 @@ final class AppStore: ObservableObject {
     /// out, API error): kept locally with its type, price and cover, and
     /// pushed by the normal sync. Returns the new card's local id.
     func addClipCard(_ payload: SharePayload) -> UUID {
+        // A clip waits in the shared inbox for `uploadPendingClips`, never as a regular card.
+        if payload.isClip {
+            let queued = SharedCardDTO(
+                id: UUID(), title: payload.title, description: payload.description,
+                urlString: payload.urlString ?? "", bodyText: payload.bodyText ?? "",
+                imageData: payload.imageData, collectionID: nil, createdAt: Date(),
+                tags: payload.tags, cardTypeRaw: payload.cardTypeRaw, price: payload.price,
+                site: payload.site, published: payload.published, imageURL: payload.imageURL,
+                contentKindRaw: payload.contentKindRaw, isClip: true)
+            SharedInbox.enqueueCard(queued)
+            return queued.id
+        }
         let dto = SharedCardDTO(
             id: UUID(), title: payload.title, description: payload.description,
             urlString: payload.urlString ?? "", bodyText: payload.bodyText ?? "",

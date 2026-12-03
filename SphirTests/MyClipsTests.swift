@@ -166,18 +166,52 @@ struct ClipShareFlowTests {
         #expect(model.savesAsClip)
     }
 
-    @Test func inAppAddCardNeverMakesAClip() async {
-        var queued: SharePayload?
-        var calls = 0
-        let model = makeModel(inApp: true, create: { _ in calls += 1; throw Offline() },
-                              queue: { queued = $0; return UUID() })
+    // L8: in-app "+ Card" also defaults to My clips; picking a collection makes a True Card.
+    @Test func inAppAddCardWithNothingPickedSavesAClip() async throws {
+        var sent: BusinessRequest?
+        let model = makeModel(inApp: true, create: { sent = $0; return try dto(#"{"id":"92","title":"T"}"#) })
         model.selectedIDs = []
-        #expect(model.savesAsClip == false)
+        #expect(model.savesAsClip)
 
         await model.save()
 
-        #expect(calls == 0)   // no collection: queued as today
-        #expect(queued?.isClip == false)
+        let body = try encoded(try #require(sent))
+        #expect(body["clip"] as? Bool == true)
+        #expect(body["folder_id"] == nil)
+        #expect(model.savedAsClip)
+        #expect(model.phase == .saved)
+    }
+
+    @Test func inAppAddCardWithAPickedCollectionSavesARegularCard() async throws {
+        var sent: BusinessRequest?
+        let model = makeModel(inApp: true, create: { sent = $0; return try dto(#"{"id":"93","title":"T"}"#) })
+        model.selectedIDs = ["2"]
+
+        await model.save()
+
+        let body = try encoded(try #require(sent))
+        #expect(body["clip"] == nil)
+        #expect(body["folder_id"] as? String == "2")
+        #expect(model.savedAsClip == false)
+    }
+
+    @Test func inAppChipCanBeUnselectedBackToMyClips() {
+        let model = makeModel(inApp: true, create: { _ in throw Offline() })
+        model.selectedIDs = ["2"]
+        model.toggle(model.collections[1])
+        #expect(model.selectedIDs.isEmpty)
+        #expect(model.savesAsClip)
+    }
+
+    @Test func inAppQueuedClipNeverBecomesARegularCard() async {
+        let store = AppStore(context: PersistenceController(inMemory: true).container.viewContext, seedIfEmpty: false)
+        let id = store.addClipCard(SharePayload(collectionID: nil, title: "Offline clip", description: "",
+                                                urlString: "https://a.test/clip", bodyText: nil, imageData: nil,
+                                                tags: [], isClip: true))
+        #expect(store.cards.isEmpty)
+        let pending = SharedInbox.loadPendingCards().first { $0.id == id }
+        #expect(pending?.isClip == true)
+        SharedInbox.retainPendingCards { $0.id != id }
     }
 }
 
