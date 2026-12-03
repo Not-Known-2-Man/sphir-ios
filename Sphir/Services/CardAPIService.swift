@@ -60,6 +60,8 @@ struct BusinessDTO: Decodable {
     let isPrivate: Bool
     /// `content_kind`; a missing, null or unknown value reads as nil.
     let contentKind: ContentKind?
+    /// `clip_expires_at`: set only for a temporary clip.
+    let clipExpiresAt: Date?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, description, website, email, tags, price, site, published
@@ -68,6 +70,7 @@ struct BusinessDTO: Decodable {
         case ogImage = "og_image"
         case isPrivate = "is_private"
         case contentKind = "content_kind"
+        case clipExpiresAt = "clip_expires_at"
     }
 
     init(from decoder: Decoder) throws {
@@ -85,6 +88,7 @@ struct BusinessDTO: Decodable {
         published = (try? c.decode(String.self, forKey: .published)) ?? ""
         isPrivate = (try? c.decode(Bool.self, forKey: .isPrivate)) ?? true
         contentKind = ContentKind(apiValue: try? c.decode(String.self, forKey: .contentKind))
+        clipExpiresAt = Self.date(try? c.decode(String.self, forKey: .clipExpiresAt))
         if let ids = try? c.decode([FlexibleID].self, forKey: .folderIDs) {
             folderServerIDs = ids.map(\.value).filter { !$0.isEmpty }
         } else {
@@ -121,8 +125,19 @@ struct BusinessDTO: Decodable {
             serverID: serverID,
             folderServerIDs: folderServerIDs,
             isPrivate: isPrivate,
-            contentKind: contentKind
+            contentKind: contentKind,
+            clipExpiresAt: clipExpiresAt
         )
+    }
+
+    /// ISO 8601 timestamp, with or without fractional seconds.
+    private static func date(_ string: String?) -> Date? {
+        guard let string, !string.isEmpty else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: string) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: string)
     }
 }
 
@@ -149,9 +164,11 @@ struct BusinessRequest: Encodable {
     let isPrivate: Bool
     /// Always sent: nil is sent as null, which clears the kind on the server.
     let contentKind: ContentKind?
+    /// `clip: true` creates a temporary clip (POST only); omitted otherwise.
+    let clip: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case title, description, website, email, tags, price, site, published
+        case title, description, website, email, tags, price, site, published, clip
         case folderID = "folder_id"
         case ogImage = "og_image"
         case isPrivate = "is_private"
@@ -174,12 +191,15 @@ struct BusinessRequest: Encodable {
         try c.encodeIfPresent(published, forKey: .published)
         try c.encode(isPrivate, forKey: .isPrivate)
         try c.encode(contentKind, forKey: .contentKind)
+        try c.encodeIfPresent(clip, forKey: .clip)
     }
 
     /// `price` overrides the card's own price (the clip draft passes its edited one).
     /// `imageChange` is for updates: nil (create paths) keeps sending the card's http image;
     /// `.unchanged` omits og_image, `.replaced` sends the card's new URL, `.removed` sends "".
-    init(card: Card, folderServerID: String? = nil, price: String? = nil, imageChange: CardImageChange? = nil) {
+    init(card: Card, folderServerID: String? = nil, price: String? = nil, imageChange: CardImageChange? = nil,
+         clip: Bool = false) {
+        self.clip = clip ? true : nil
         let own = card.price.isEmpty ? nil : card.price
         self.price = price ?? own
         site = card.site.isEmpty ? nil : card.site
@@ -251,6 +271,12 @@ enum CardAPIService {
             if batch.count < perPage { break }
         }
         return all
+    }
+
+    /// GET /api/v1/clips — the user's live temporary clips, newest first.
+    static func fetchClips() async throws -> [BusinessDTO] {
+        let response: BusinessListResponse = try await NetworkService.shared.request("/api/v1/clips")
+        return response.items
     }
 
     /// POST /api/v1/businesses — returns the created business (with id).

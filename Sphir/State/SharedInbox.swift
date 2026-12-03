@@ -57,6 +57,9 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
     let imageURL: String?
     /// ContentKind raw value of a queued clip. Optional so cards queued by an older build still decode.
     let contentKindRaw: String?
+    /// True for a temporary clip (share extension, no collection picked): the app
+    /// uploads it to My clips instead of filing it. Optional so older queued cards decode.
+    var isClip: Bool?
 
     init(
         id: UUID,
@@ -74,7 +77,8 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
         site: String? = nil,
         published: String? = nil,
         imageURL: String? = nil,
-        contentKindRaw: String? = nil
+        contentKindRaw: String? = nil,
+        isClip: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -92,6 +96,7 @@ struct SharedCardDTO: Codable, Identifiable, Hashable {
         self.published = published
         self.imageURL = imageURL
         self.contentKindRaw = contentKindRaw
+        self.isClip = isClip
     }
 }
 
@@ -159,7 +164,8 @@ enum SharedInbox {
                 site: old.site,
                 published: old.published,
                 imageURL: old.imageURL,
-                contentKindRaw: old.contentKindRaw
+                contentKindRaw: old.contentKindRaw,
+                isClip: old.isClip
             )
             pending[idx] = updated
             guard let data = try? JSONEncoder().encode(pending) else { return }
@@ -172,6 +178,23 @@ enum SharedInbox {
               let decoded = try? JSONDecoder().decode([SharedCardDTO].self, from: data)
         else { return [] }
         return decoded
+    }
+
+    /// Marks a queued card as a temporary clip (the share flow queues the card,
+    /// then marks it when no collection was picked).
+    static func markAsClip(cardID id: UUID) {
+        var pending = loadPendingCards()
+        guard let idx = pending.firstIndex(where: { $0.id == id }) else { return }
+        pending[idx].isClip = true
+        guard let data = try? JSONEncoder().encode(pending) else { return }
+        defaults?.set(data, forKey: pendingCardsKey)
+    }
+
+    /// Keeps only the pending cards `keep` accepts.
+    static func retainPendingCards(where keep: (SharedCardDTO) -> Bool) {
+        let kept = loadPendingCards().filter(keep)
+        guard let data = try? JSONEncoder().encode(kept) else { return }
+        defaults?.set(data, forKey: pendingCardsKey)
     }
 
     static func clearPendingCards() {

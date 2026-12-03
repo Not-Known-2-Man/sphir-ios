@@ -18,6 +18,9 @@ private let syncLog = Logger(subsystem: "com.Sphir", category: "sync")
 final class AppStore: ObservableObject {
     @Published private(set) var collections: [Collection] = []
     @Published private(set) var cards: [Card] = []
+    /// The user's temporary clips (GET /api/v1/clips), newest first. Kept in
+    /// memory only: never in Core Data, so never in a collection.
+    @Published private(set) var clips: [Card] = []
     /// Set when an operation fails; views present it as an alert.
     @Published var errorMessage: String?
 
@@ -44,6 +47,14 @@ final class AppStore: ObservableObject {
     private let updateCardImageAPI: CardImageUpdater
     private let deleteCardAPI: RemoteDeleter
     private let deleteFolderAPI: RemoteDeleter
+    typealias ClipFetcher = () async throws -> [BusinessDTO]
+    typealias FolderSetter = (_ serverID: String, _ folderServerIDs: [String]) async throws -> BusinessDTO
+    typealias ClipCreator = @MainActor (BusinessRequest) async throws -> BusinessDTO
+    private let fetchClips: ClipFetcher
+    private let setFoldersAPI: FolderSetter
+    private let createClipAPI: ClipCreator
+    /// True while queued clips are being uploaded, so two syncs never POST them twice.
+    private var isUploadingClips = false
     /// Wait between attempts to delete the server folder of a collection removed mid-create.
     private let orphanDeleteRetryDelay: Duration
     /// Collection creates still in flight (local id -> resulting folder id), so a
@@ -75,8 +86,14 @@ final class AppStore: ObservableObject {
         },
         deleteCardAPI: @escaping RemoteDeleter = { try await CardAPIService.deleteCard(serverID: $0) },
         deleteFolderAPI: @escaping RemoteDeleter = { try await CollectionAPIService.deleteCollection(serverID: $0) },
-        orphanDeleteRetryDelay: Duration = .seconds(2)
+        orphanDeleteRetryDelay: Duration = .seconds(2),
+        fetchClips: @escaping ClipFetcher = { try await CardAPIService.fetchClips() },
+        setFoldersAPI: @escaping FolderSetter = { try await CardAPIService.setFolders(serverID: $0, folderIDs: $1) },
+        createClipAPI: @escaping ClipCreator = { try await CardAPIService.createCard($0) }
     ) {
+        self.fetchClips = fetchClips
+        self.setFoldersAPI = setFoldersAPI
+        self.createClipAPI = createClipAPI
         self.context = context
         self.createFolder = createFolder
         self.createCard = createCard
@@ -350,6 +367,7 @@ final class AppStore: ObservableObject {
         pendingFolderCreates.removeAll()
         inFlightCardUploads.removeAll()
         lastSyncedAt = nil
+        clips = []
 
         for entity in ["CDCard", "CDCollection"] {
             let request = NSFetchRequest<NSManagedObject>(entityName: entity)
@@ -644,6 +662,8 @@ final class AppStore: ObservableObject {
         guard KeychainService.hasCredentials else { return }
         await syncCollections()
         await syncCards()
+        await uploadPendingClips()
+        await loadClips()
         lastSyncedAt = Date()
     }
 
@@ -687,16 +707,77 @@ final class AppStore: ObservableObject {
         )
     }
 
+    /// Files the cards the extension queued. Queued clips stay in the inbox
+    /// until `uploadPendingClips` creates them in My clips.
     func importPendingSharedCards() {
-        let pending = SharedInbox.loadPendingCards()
+        let pending = SharedInbox.loadPendingCards().filter { $0.isClip != true }
         guard !pending.isEmpty else { return }
 
         for dto in pending {
             insert(Self.card(fromShared: dto, collectionID: resolveCollectionID(dto.collectionID)))
         }
-        SharedInbox.clearPendingCards()
+        let imported = Set(pending.map(\.id))
+        SharedInbox.retainPendingCards { !imported.contains($0.id) }
         save()
         reload()
+    }
+
+    // MARK: - My clips
+
+    /// Creates the clips the extension queued (offline or signed out) as
+    /// temporary clips; each leaves the inbox once the API has it.
+    func uploadPendingClips() async {
+        guard hasCredentials(), !isUploadingClips else { return }
+        let queued = SharedInbox.loadPendingCards().filter { $0.isClip == true }
+        guard !queued.isEmpty else { return }
+        isUploadingClips = true
+        defer { isUploadingClips = false }
+        var uploaded = Set<UUID>()
+        for dto in queued {
+            let card = Self.card(fromShared: dto, collectionID: nil)
+            if (try? await createClipAPI(BusinessRequest(card: card, clip: true))) != nil {
+                uploaded.insert(dto.id)
+            }
+        }
+        if !uploaded.isEmpty { SharedInbox.retainPendingCards { !uploaded.contains($0.id) } }
+    }
+
+    /// Refreshes My clips from the API; keeps the current list when it fails.
+    func loadClips() async {
+        guard hasCredentials() else { return }
+        let generation = resetGeneration
+        guard let remote = try? await fetchClips(), generation == resetGeneration else { return }
+        clips = remote.filter { $0.clipExpiresAt != nil }.map { $0.toCard() }
+    }
+
+    /// "Save to collection(s)": files the clip in these collections (primary
+    /// first). It leaves My clips and becomes a regular card. False (nothing
+    /// changed) when the API refuses.
+    func promoteClip(_ clip: Card, folderServerIDs: [String]) async -> Bool {
+        guard hasCredentials(), let serverID = clip.serverID, !folderServerIDs.isEmpty else { return false }
+        guard let dto = try? await setFoldersAPI(serverID, folderServerIDs) else { return false }
+        clips.removeAll { $0.serverID == serverID }
+        guard cdCard(serverID: serverID) == nil else { return true }
+        var card = dto.toCard()
+        card.clipExpiresAt = nil
+        if card.folderServerIDs.isEmpty { card.folderServerIDs = folderServerIDs }
+        card.collectionID = primaryCollectionID(for: card.folderServerIDs)
+        insert(card)
+        save()
+        reload()
+        return true
+    }
+
+    /// "Delete clip": gone from the list at once; it comes back if the API fails.
+    func deleteClip(_ clip: Card) async {
+        guard let serverID = clip.serverID, let index = clips.firstIndex(where: { $0.serverID == serverID }) else { return }
+        clips.remove(at: index)
+        do {
+            try await deleteCardAPI(serverID)
+        } catch {
+            clips.insert(clip, at: min(index, clips.count))
+            errorMessage = String(localized: "Couldn't delete the clip. Please try again.")
+        }
     }
 
     // MARK: - Seeding
@@ -734,7 +815,8 @@ final class AppStore: ObservableObject {
         let localCards = fetchCards()
         var remoteServerIDs = Set<String>()
         
-        for dto in remote {
+        // A clip is never a collection card (get_businesses should not send one).
+        for dto in remote where dto.clipExpiresAt == nil {
             guard let remoteID = dto.serverID else { continue }
             remoteServerIDs.insert(remoteID)
             

@@ -32,6 +32,8 @@ final class ClipFlowModel: ObservableObject {
     // Saved screen
     @Published var savedServerID: String?
     @Published var savedLocalID: UUID?
+    /// Saved online as a temporary clip (My clips).
+    @Published var savedAsClip = false
     @Published var queuedMessage: String?
     /// Set when the card was saved but could not be added to the other collections.
     @Published var folderError: String?
@@ -85,8 +87,12 @@ final class ClipFlowModel: ObservableObject {
 
     func isSelected(_ collection: ClipCollection) -> Bool { selectedIDs.contains(collection.id) }
 
+    /// The share extension with no collection picked saves to My clips; the
+    /// app's +Card always makes a regular card.
+    var savesAsClip: Bool { !inApp && selectedIDs.isEmpty }
+
     func toggle(_ collection: ClipCollection) {
-        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs)
+        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs, allowsEmpty: !inApp)
     }
 
     /// "+ New collection": creates it, adds it to the chips and selects it. The
@@ -131,7 +137,8 @@ final class ClipFlowModel: ObservableObject {
 
     /// Id for sphir://card/<id>: the API id after an online save (the app has
     /// not imported the card yet), else the queued card's local id.
-    var viewCardID: String? { savedServerID ?? savedLocalID?.uuidString }
+    /// A clip is not in the app's cards: nil just opens the app.
+    var viewCardID: String? { savedAsClip ? nil : savedServerID ?? savedLocalID?.uuidString }
 
     private var queuedText: String {
         inApp ? String(localized: "Saved — it will sync when you're back online") : ClipSavePath.queuedMessage
@@ -150,7 +157,8 @@ final class ClipFlowModel: ObservableObject {
         let (preview, folders) = await (previewResult, folderResult)
 
         collections = folders
-        selectedIDs = FolderSelection.preselect(suggested: preview?.suggestedCollectionID,
+        // The share extension starts on My clips (nothing picked).
+        selectedIDs = !inApp ? [] : FolderSelection.preselect(suggested: preview?.suggestedCollectionID,
                                                 lastUsed: SharedInbox.lastClipCollection,
                                                 available: folders.map(\.id)).map { [$0] } ?? []
         if let preview {
@@ -213,10 +221,23 @@ final class ClipFlowModel: ObservableObject {
     func save() async {
         guard phase == .preview else { return }
         phase = .saving
-        let path = ClipSavePath.choose(signedIn: signedIn, folderServerID: selected?.serverID)
+        let path = ClipSavePath.choose(signedIn: signedIn, folderServerID: selected?.serverID, asClip: savesAsClip)
         if let id = selectedID { SharedInbox.lastClipCollection = id }
 
         switch path {
+        case .clip:
+            do {
+                if hasPickedImage, let picked = coverData {
+                    draft.imageURL = try await uploadImage(picked)
+                }
+                let dto = try await createCardRequest(draft.request(folderServerID: nil, clip: true))
+                savedServerID = dto.serverID
+                savedAsClip = true
+                phase = .saved
+            } catch {
+                noteIfUnauthorized(error)
+                await enqueue(reason: ClipSavePath.queueReason(after: error))
+            }
         case .online(let folderID):
             do {
                 // A picked image is uploaded first; its URL becomes the card's og_image.
@@ -255,7 +276,10 @@ final class ClipFlowModel: ObservableObject {
             request.timeoutInterval = 4
             coverData = try? await URLSession.shared.data(for: request).0
         }
-        savedLocalID = queue(draft.payload(collectionID: selected?.localID, imageData: coverData))
+        let asClip = savesAsClip
+        let localID = queue(draft.payload(collectionID: selected?.localID, imageData: coverData, isClip: asClip))
+        if asClip { SharedInbox.markAsClip(cardID: localID) }
+        savedLocalID = localID
         queuedMessage = reason == .signedOut && !inApp ? ClipSavePath.queuedMessage : queuedText
         if reason == .signedOut { banner = ClipSavePath.signInMessage }
         phase = .saved
@@ -620,6 +644,12 @@ private struct PreviewCardView: View {
             Label("Add to Collections", systemImage: "square.stack.3d.up")
                 .font(ShareFont.body(16, weight: .semibold))
                 .foregroundColor(ShareColor.textPrimary)
+            if model.savesAsClip {
+                Text("Nothing picked: it goes to My clips and deletes itself in 30 days.")
+                    .font(ShareFont.body(13))
+                    .foregroundColor(ShareColor.mutedText)
+                    .accessibilityIdentifier("clipMyClipsHint")
+            }
             ChipFlowLayout(spacing: 8) {
                 ForEach(model.collections) { col in chip(col) }
                 newCollectionChip
@@ -678,7 +708,7 @@ private struct PreviewCardView: View {
         } label: {
             Group {
                 if model.phase == .saving { ProgressView().tint(.white) }
-                else { Text("Save Card").font(ShareFont.body(17, weight: .bold)) }
+                else { Text(model.savesAsClip ? LocalizedStringKey("Save to My clips") : LocalizedStringKey("Save Card")).font(ShareFont.body(17, weight: .bold)) }
             }
             .foregroundColor(.white)
             .frame(maxWidth: .infinity, minHeight: 56)
@@ -756,7 +786,8 @@ private struct SavedCardView: View {
                         .font(ShareFont.heading(30)).foregroundColor(ShareColor.textPrimary)
                         .accessibilityIdentifier("cardSavedTitle")
 
-                    Text(model.queuedMessage ?? "Your card has been created and saved to Sphir.")
+                    Text(model.queuedMessage ?? (model.savedAsClip ? ClipSavePath.clipSavedMessage
+                                                 : "Your card has been created and saved to Sphir."))
                         .font(ShareFont.body(16)).foregroundColor(ShareColor.mutedText)
                         .multilineTextAlignment(.center)
                     if let error = model.folderError {

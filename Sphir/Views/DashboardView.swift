@@ -13,6 +13,7 @@ struct DashboardView: View {
     private enum DashboardTab: String, CaseIterable {
         case collections = "Collections"
         case groups = "Groups"
+        case clips = "My clips"
     }
 
     @EnvironmentObject private var appStore: AppStore
@@ -51,6 +52,9 @@ struct DashboardView: View {
                                     .transition(.move(edge: .leading).combined(with: .opacity))
                             case .groups:
                                 groupsContent
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                            case .clips:
+                                MyClipsView()
                                     .transition(.move(edge: .trailing).combined(with: .opacity))
                             }
                         }
@@ -307,6 +311,8 @@ struct DashboardView: View {
                     }
                 } label: {
                     Text(LocalizedStringKey(tab.rawValue))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .font(SphirFont.body(14, weight: .semibold))
                         .foregroundColor(selectedTab == tab ? SphirColor.textPrimary : SphirColor.mutedText)
                         .frame(maxWidth: .infinity)
@@ -316,6 +322,7 @@ struct DashboardView: View {
                                 .fill(selectedTab == tab ? SphirColor.cardBackground : Color.clear)
                         )
                 }
+                .accessibilityIdentifier("dashboardTab_\(tab)")
             }
         }
         .padding(4)
