@@ -207,7 +207,8 @@ final class ShareViewController: UIViewController {
             site: payload.site,
             published: payload.published,
             imageURL: payload.imageURL,
-            contentKindRaw: payload.contentKindRaw
+            contentKindRaw: payload.contentKindRaw,
+            isClip: payload.isClip
         )
         SharedInbox.enqueueCard(card)
         return id

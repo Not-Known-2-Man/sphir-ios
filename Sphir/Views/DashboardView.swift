@@ -9,16 +9,20 @@ import SwiftUI
 
 struct DashboardView: View {
 
-    /// Which top-level tab is active.
-    private enum DashboardTab: String, CaseIterable {
+    /// Which top-level tab is active, in display order: My clips first (Alissa's mockup).
+    enum DashboardTab: String, CaseIterable {
+        case clips = "My clips"
         case collections = "Collections"
         case groups = "Groups"
     }
 
+    /// The dashboard opens on My clips.
+    static let initialTab: DashboardTab = .clips
+
     @EnvironmentObject private var appStore: AppStore
     @EnvironmentObject private var router: NavigationRouter
     @EnvironmentObject private var session: AuthSession
-    @State private var selectedTab: DashboardTab = .collections
+    @State private var selectedTab: DashboardTab = DashboardView.initialTab
     @State private var searchText: String = ""
     @State private var kindFilter: ContentKind?
     @State private var showCollectionFlow = false
@@ -51,6 +55,9 @@ struct DashboardView: View {
                                     .transition(.move(edge: .leading).combined(with: .opacity))
                             case .groups:
                                 groupsContent
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                            case .clips:
+                                MyClipsView()
                                     .transition(.move(edge: .trailing).combined(with: .opacity))
                             }
                         }
@@ -307,6 +314,8 @@ struct DashboardView: View {
                     }
                 } label: {
                     Text(LocalizedStringKey(tab.rawValue))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .font(SphirFont.body(14, weight: .semibold))
                         .foregroundColor(selectedTab == tab ? SphirColor.textPrimary : SphirColor.mutedText)
                         .frame(maxWidth: .infinity)
@@ -316,6 +325,7 @@ struct DashboardView: View {
                                 .fill(selectedTab == tab ? SphirColor.cardBackground : Color.clear)
                         )
                 }
+                .accessibilityIdentifier("dashboardTab_\(tab)")
             }
         }
         .padding(4)

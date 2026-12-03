@@ -32,6 +32,8 @@ final class ClipFlowModel: ObservableObject {
     // Saved screen
     @Published var savedServerID: String?
     @Published var savedLocalID: UUID?
+    /// Saved online as a temporary clip (My clips).
+    @Published var savedAsClip = false
     @Published var queuedMessage: String?
     /// Set when the card was saved but could not be added to the other collections.
     @Published var folderError: String?
@@ -41,6 +43,15 @@ final class ClipFlowModel: ObservableObject {
     @Published var aiFilled = false
     /// Price field shown: the card came with a price or the AI filled it.
     @Published var showsPrice = false
+    /// A clip opened from My clips was saved to collections or deleted: the screen closes.
+    @Published var closed = false
+
+    /// The clip opened from My clips; nil when sharing or adding a new card.
+    private let promoting: Card?
+    /// Saves the edited clip (with its API id), whether a new image was picked, and the
+    /// picked collections' API ids (primary first). False: nothing changed.
+    private let promoteClip: (@MainActor (Card, Bool, [String]) async -> Bool)?
+    private let deleteClipAction: (@MainActor () async -> Void)?
 
     private let content: SharedContent
     private let sharedCollections: [SharedCollectionDTO]
@@ -66,7 +77,13 @@ final class ClipFlowModel: ObservableObject {
          queue: @escaping @MainActor (SharePayload) -> UUID,
          createCollection: (@MainActor (String) async -> ClipCollection?)? = nil,
          uploadImage: @escaping @MainActor (Data) async throws -> String = { try await CardAPIService.uploadImage($0) },
-         createCardRequest: @escaping @MainActor (BusinessRequest) async throws -> BusinessDTO = { try await CardAPIService.createCard($0) }) {
+         createCardRequest: @escaping @MainActor (BusinessRequest) async throws -> BusinessDTO = { try await CardAPIService.createCard($0) },
+         promoting: Card? = nil,
+         promoteClip: (@MainActor (Card, Bool, [String]) async -> Bool)? = nil,
+         deleteClip: (@MainActor () async -> Void)? = nil) {
+        self.promoting = promoting
+        self.promoteClip = promoteClip
+        self.deleteClipAction = deleteClip
         self.createCollectionAction = createCollection
         self.signedIn = signedIn
         self.uploadImage = uploadImage
@@ -85,8 +102,19 @@ final class ClipFlowModel: ObservableObject {
 
     func isSelected(_ collection: ClipCollection) -> Bool { selectedIDs.contains(collection.id) }
 
+    /// No collection picked saves to My clips, in the share extension and the
+    /// app's +Card alike; a picked collection makes a regular card. A clip
+    /// opened from My clips is already a clip: it can only be saved to collections.
+    var savesAsClip: Bool { !isPromoting && selectedIDs.isEmpty }
+
+    /// Opened from My clips (Alissa's mockup, panels 2-3): edit, then Save to collection(s).
+    var isPromoting: Bool { promoting != nil }
+    /// When the opened clip deletes itself (nil when not opened from My clips).
+    var clipExpiresAt: Date? { promoting?.clipExpiresAt }
+    var canSave: Bool { phase == .preview && (!isPromoting || !selectedIDs.isEmpty) }
+
     func toggle(_ collection: ClipCollection) {
-        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs)
+        selectedIDs = CollectionSelection.toggle(collection.id, in: selectedIDs, allowsEmpty: true)
     }
 
     /// "+ New collection": creates it, adds it to the chips and selects it. The
@@ -131,7 +159,8 @@ final class ClipFlowModel: ObservableObject {
 
     /// Id for sphir://card/<id>: the API id after an online save (the app has
     /// not imported the card yet), else the queued card's local id.
-    var viewCardID: String? { savedServerID ?? savedLocalID?.uuidString }
+    /// A clip is not in the app's cards: nil just opens the app.
+    var viewCardID: String? { savedAsClip ? nil : savedServerID ?? savedLocalID?.uuidString }
 
     private var queuedText: String {
         inApp ? String(localized: "Saved — it will sync when you're back online") : ClipSavePath.queuedMessage
@@ -142,6 +171,15 @@ final class ClipFlowModel: ObservableObject {
     func start() async {
         guard !started else { return }
         started = true
+        if let promoting {
+            // Already a clip: its own data, no new preview; nothing picked yet.
+            draft = ClipDraft(card: promoting)
+            showsPrice = !draft.price.isEmpty
+            collections = await loadCollections()
+            selectedIDs = []
+            phase = .preview
+            return
+        }
         let url = content.urlString ?? ""
         if !signedIn { banner = ClipSavePath.signInMessage }
 
@@ -150,9 +188,8 @@ final class ClipFlowModel: ObservableObject {
         let (preview, folders) = await (previewResult, folderResult)
 
         collections = folders
-        selectedIDs = FolderSelection.preselect(suggested: preview?.suggestedCollectionID,
-                                                lastUsed: SharedInbox.lastClipCollection,
-                                                available: folders.map(\.id)).map { [$0] } ?? []
+        // Both the share extension and the app's +Card start on My clips (nothing picked).
+        selectedIDs = []
         if let preview {
             draft = ClipDraft(preview: preview, fallbackURL: url)
             alreadyOnSphir = preview.alreadyOnSphir
@@ -211,12 +248,26 @@ final class ClipFlowModel: ObservableObject {
     // MARK: Save
 
     func save() async {
+        if isPromoting { return await saveClipToCollections() }
         guard phase == .preview else { return }
         phase = .saving
-        let path = ClipSavePath.choose(signedIn: signedIn, folderServerID: selected?.serverID)
+        let path = ClipSavePath.choose(signedIn: signedIn, folderServerID: selected?.serverID, asClip: savesAsClip)
         if let id = selectedID { SharedInbox.lastClipCollection = id }
 
         switch path {
+        case .clip:
+            do {
+                if hasPickedImage, let picked = coverData {
+                    draft.imageURL = try await uploadImage(picked)
+                }
+                let dto = try await createCardRequest(draft.request(folderServerID: nil, clip: true))
+                savedServerID = dto.serverID
+                savedAsClip = true
+                phase = .saved
+            } catch {
+                noteIfUnauthorized(error)
+                await enqueue(reason: ClipSavePath.queueReason(after: error))
+            }
         case .online(let folderID):
             do {
                 // A picked image is uploaded first; its URL becomes the card's og_image.
@@ -249,13 +300,52 @@ final class ClipFlowModel: ObservableObject {
         }
     }
 
+    /// Save to collection(s) for a clip opened from My clips: the edits and the picked
+    /// collections in one step; it becomes a regular card and the screen closes.
+    private func saveClipToCollections() async {
+        guard canSave, let promoting, let promoteClip else { return }
+        let folderIDs = selectedIDs.compactMap { id in collections.first { $0.id == id }?.serverID }
+        guard !folderIDs.isEmpty else { return }
+        phase = .saving
+        banner = nil
+        do {
+            if hasPickedImage, let picked = coverData {
+                draft.imageURL = try await uploadImage(picked)
+            }
+        } catch {
+            noteIfUnauthorized(error)
+            banner = String(localized: "Couldn't save the clip. Try again.")
+            phase = .preview
+            return
+        }
+        var edited = draft.card()
+        edited.serverID = promoting.serverID
+        edited.clipExpiresAt = promoting.clipExpiresAt
+        edited.isPrivate = promoting.isPrivate
+        if await promoteClip(edited, hasPickedImage, folderIDs) {
+            closed = true
+        } else {
+            banner = String(localized: "Couldn't save the clip. Try again.")
+            phase = .preview
+        }
+    }
+
+    /// "Delete clip": deletes it now (no confirmation, least friction) and closes.
+    func deleteClip() async {
+        await deleteClipAction?()
+        closed = true
+    }
+
     private func enqueue(reason: ClipSavePath.QueueReason) async {
         if coverData == nil, let image = draft.imageURL, let url = URL(string: image) {
             var request = URLRequest(url: url)
             request.timeoutInterval = 4
             coverData = try? await URLSession.shared.data(for: request).0
         }
-        savedLocalID = queue(draft.payload(collectionID: selected?.localID, imageData: coverData))
+        let asClip = savesAsClip
+        let localID = queue(draft.payload(collectionID: selected?.localID, imageData: coverData, isClip: asClip))
+        if asClip { SharedInbox.markAsClip(cardID: localID) }
+        savedLocalID = localID
         queuedMessage = reason == .signedOut && !inApp ? ClipSavePath.queuedMessage : queuedText
         if reason == .signedOut { banner = ClipSavePath.signInMessage }
         phase = .saved
@@ -422,10 +512,13 @@ private struct PreviewCardView: View {
                 }
             }
 
-            saveButton
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
+            VStack(spacing: 10) {
+                saveButton
+                if model.isPromoting { clipActions }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
         }
     }
 
@@ -462,6 +555,16 @@ private struct PreviewCardView: View {
                 .background(Capsule().fill(Color.white))
                 .overlay(Capsule().stroke(ShareColor.border, lineWidth: 1))
         }
+        #if !SPHIR_SHARE_EXTENSION
+        if let expires = model.clipExpiresAt {
+            ClipSunsetLabel(expiresAt: expires)
+            if ClipLifetime.warningLevel(expiresAt: expires) == .urgent {
+                Text("Save it to a collection to keep it.")
+                    .font(ShareFont.body(13, weight: .semibold))
+                    .foregroundColor(.red)
+            }
+        }
+        #endif
     }
 
     private var card: some View {
@@ -620,6 +723,17 @@ private struct PreviewCardView: View {
             Label("Add to Collections", systemImage: "square.stack.3d.up")
                 .font(ShareFont.body(16, weight: .semibold))
                 .foregroundColor(ShareColor.textPrimary)
+            if model.isPromoting && model.selectedIDs.isEmpty {
+                Text("Pick at least one collection to keep this clip.")
+                    .font(ShareFont.body(13))
+                    .foregroundColor(ShareColor.mutedText)
+                    .accessibilityIdentifier("clipPickCollectionHint")
+            } else if model.savesAsClip {
+                Text("Nothing picked: it goes to My clips and deletes itself in 30 days.")
+                    .font(ShareFont.body(13))
+                    .foregroundColor(ShareColor.mutedText)
+                    .accessibilityIdentifier("clipMyClipsHint")
+            }
             ChipFlowLayout(spacing: 8) {
                 ForEach(model.collections) { col in chip(col) }
                 newCollectionChip
@@ -678,14 +792,29 @@ private struct PreviewCardView: View {
         } label: {
             Group {
                 if model.phase == .saving { ProgressView().tint(.white) }
-                else { Text("Save Card").font(ShareFont.body(17, weight: .bold)) }
+                else { Text(saveTitle).font(ShareFont.body(17, weight: .bold)) }
             }
             .foregroundColor(.white)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(RoundedRectangle(cornerRadius: 16).fill(ShareColor.brown.opacity(model.phase == .preview ? 1 : 0.6)))
+            .background(RoundedRectangle(cornerRadius: 16).fill(ShareColor.brown.opacity(model.canSave ? 1 : 0.6)))
         }
         .accessibilityIdentifier("saveCardButton")
-        .disabled(model.phase != .preview)
+        .disabled(!model.canSave)
+    }
+
+    private var saveTitle: LocalizedStringKey {
+        if model.isPromoting { return "Save to collection(s)" }
+        return model.savesAsClip ? "Save to My clips" : "Save Card"
+    }
+
+    /// A clip opened from My clips: "Back" keeps it in the list, "Delete clip" deletes it now.
+    private var clipActions: some View {
+        HStack(spacing: 12) {
+            ClipButton(title: String(localized: "Back"), style: .outlined, id: "clipBackButton", action: onCancel)
+            ClipButton(title: String(localized: "Delete clip"), icon: "trash", style: .outlined,
+                       id: "clipDeleteButton") { Task { await model.deleteClip() } }
+                .disabled(model.phase == .saving)
+        }
     }
 }
 
@@ -756,7 +885,8 @@ private struct SavedCardView: View {
                         .font(ShareFont.heading(30)).foregroundColor(ShareColor.textPrimary)
                         .accessibilityIdentifier("cardSavedTitle")
 
-                    Text(model.queuedMessage ?? "Your card has been created and saved to Sphir.")
+                    Text(model.queuedMessage ?? (model.savedAsClip ? ClipSavePath.clipSavedMessage
+                                                 : "Your card has been created and saved to Sphir."))
                         .font(ShareFont.body(16)).foregroundColor(ShareColor.mutedText)
                         .multilineTextAlignment(.center)
                     if let error = model.folderError {

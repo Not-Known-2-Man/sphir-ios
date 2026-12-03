@@ -37,6 +37,8 @@ struct SharePayload {
     var published: String? = nil
     var imageURL: String? = nil
     var contentKindRaw: String? = nil
+    /// No collection was picked in the share extension: the card goes to My clips.
+    var isClip: Bool = false
 }
 
 // MARK: - Safari preprocessing result
@@ -124,6 +126,20 @@ struct ClipDraft: Equatable {
         contentKind = preview.contentKind
     }
 
+    /// A saved clip opened from My clips: its own data, no new preview.
+    init(card: Card) {
+        url = card.content
+        title = card.title
+        description = card.description
+        imageURL = card.imageURL
+        type = card.cardType
+        tags = card.tags
+        price = card.price
+        site = card.site
+        published = card.published
+        contentKind = card.contentKind
+    }
+
     /// On-device fallback (not signed in, offline, API error): type from domain
     /// rules only; nothing is invented.
     init(fallbackURL: String, title: String = "", description: String = "", imageURL: String? = nil) {
@@ -154,18 +170,19 @@ struct ClipDraft: Equatable {
     }
 
     /// What goes to the offline queue when the card cannot be created online.
-    func payload(collectionID: UUID?, imageData: Data?) -> SharePayload {
+    func payload(collectionID: UUID?, imageData: Data?, isClip: Bool = false) -> SharePayload {
         SharePayload(collectionID: collectionID, title: card().title, description: description,
                      urlString: url, bodyText: nil, imageData: imageData, tags: tags,
                      cardTypeRaw: type.rawValue, price: price.isEmpty ? nil : price,
                      site: site.isEmpty ? nil : site,
                      published: published.isEmpty ? nil : published, imageURL: imageURL,
-                     contentKindRaw: contentKind?.rawValue)
+                     contentKindRaw: contentKind?.rawValue, isClip: isClip)
     }
 
-    func request(folderServerID: String?) -> BusinessRequest {
-        BusinessRequest(card: card(), folderServerID: folderServerID,
-                        price: price.isEmpty ? nil : price)
+    /// `clip: true` creates a temporary clip (no collection).
+    func request(folderServerID: String?, clip: Bool = false) -> BusinessRequest {
+        BusinessRequest(card: card(), folderServerID: clip ? nil : folderServerID,
+                        price: price.isEmpty ? nil : price, clip: clip)
     }
 
     // MARK: Helpers
@@ -230,6 +247,8 @@ struct ClipDraft: Equatable {
 
 enum ClipSavePath: Equatable {
     case online(folderServerID: String)
+    /// Signed in, nothing picked in the share extension: create a temporary clip.
+    case clip
     case queue(QueueReason)
 
     enum QueueReason: Equatable {
@@ -243,8 +262,14 @@ enum ClipSavePath: Equatable {
     static var signInMessage: String { String(localized: "Sign in to Sphir to clip") }
     static var queuedMessage: String { String(localized: "Saved — it will sync when you open Sphir") }
 
-    static func choose(signedIn: Bool, folderServerID: String?) -> ClipSavePath {
+    static var clipSavedMessage: String {
+        String(localized: "Saved to My clips. It deletes itself in 30 days unless you save it to a collection.")
+    }
+
+    /// `asClip`: the share extension with no collection picked (My clips).
+    static func choose(signedIn: Bool, folderServerID: String?, asClip: Bool = false) -> ClipSavePath {
         guard signedIn else { return .queue(.signedOut) }
+        if asClip { return .clip }
         guard let id = folderServerID, !id.isEmpty else { return .queue(.noCollection) }
         return .online(folderServerID: id)
     }
@@ -315,10 +340,11 @@ enum FolderSelection {
 /// The collection chips on the preview card: several can be selected, the
 /// first selected one is the primary (the card is created in it).
 enum CollectionSelection {
-    /// Adds `id` at the end, or removes it; the last selected one stays.
-    static func toggle(_ id: String, in selected: [String]) -> [String] {
+    /// Adds `id` at the end, or removes it; the last selected one stays unless
+    /// `allowsEmpty` (the share extension, where nothing selected means My clips).
+    static func toggle(_ id: String, in selected: [String], allowsEmpty: Bool = false) -> [String] {
         guard let index = selected.firstIndex(of: id) else { return selected + [id] }
-        guard selected.count > 1 else { return selected }
+        guard selected.count > 1 || allowsEmpty else { return selected }
         var next = selected
         next.remove(at: index)
         return next

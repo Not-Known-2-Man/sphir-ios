@@ -57,6 +57,11 @@ struct Card: Identifiable, Hashable {
     var isPrivate: Bool
     /// What the content is (Book, Podcast, ...); nil when not set.
     var contentKind: ContentKind?
+    /// When a temporary clip is deleted (`clip_expires_at`); nil for a regular card.
+    var clipExpiresAt: Date?
+
+    /// A temporary clip: in no collection, listed only in My clips.
+    var isClip: Bool { clipExpiresAt != nil }
 
     init(
         id: UUID = UUID(),
@@ -77,7 +82,8 @@ struct Card: Identifiable, Hashable {
         serverID: String? = nil,
         folderServerIDs: [String] = [],
         isPrivate: Bool = true,
-        contentKind: ContentKind? = nil
+        contentKind: ContentKind? = nil,
+        clipExpiresAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -98,6 +104,7 @@ struct Card: Identifiable, Hashable {
         self.folderServerIDs = folderServerIDs
         self.isPrivate = isPrivate
         self.contentKind = contentKind
+        self.clipExpiresAt = clipExpiresAt
     }
 
     /// True when the card is filed in the collection: as its primary (local id)
