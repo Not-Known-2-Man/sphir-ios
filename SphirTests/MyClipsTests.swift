@@ -507,7 +507,29 @@ struct ClipPromoteFlowTests {
 
 struct DashboardTabOrderTests {
     @Test func myClipsComesFirstAndIsTheStartingTab() {
-        #expect(DashboardView.DashboardTab.allCases == [.clips, .collections, .groups])
+        #expect(DashboardView.DashboardTab.allCases == [.clips, .cards, .collections])
         #expect(DashboardView.initialTab == .clips)
+    }
+
+    @Test func cardsTabListsSavedCardsNewestFirstWithoutClips() {
+        let old = Card(title: "Old", createdAt: Date(timeIntervalSince1970: 100))
+        let new = Card(title: "New", createdAt: Date(timeIntervalSince1970: 200))
+        let clip = Card(title: "Clip", createdAt: Date(timeIntervalSince1970: 300),
+                        clipExpiresAt: Date(timeIntervalSince1970: 9_999_999))
+        #expect(DashboardView.cardsNewestFirst([old, clip, new]).map(\.title) == ["New", "Old"])
+    }
+}
+
+@MainActor
+struct MainTabTests {
+    @Test func spacesLivesInTheBottomBarNextToHome() {
+        #expect(MainTabView.Tab.allCases == [.home, .spaces])
+        #expect(MainTabView.Tab.spaces.title == "Spaces")
+    }
+}
+
+struct GoToBrowserTests {
+    @Test func goToBrowserOpensAWebPageInSafari() {
+        #expect(AddCardInput.browserURL.absoluteString == "https://www.google.com")
     }
 }
