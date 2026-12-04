@@ -379,6 +379,10 @@ enum NewCollectionName {
 // MARK: - +Card input
 
 enum AddCardInput {
+    /// "Go to browser" opens Safari here; the user browses, then shares a
+    /// page to Sphir (share extension), which saves it to My clips.
+    static let browserURL = URL(string: "https://www.google.com")!
+
     /// A routable http(s) link from pasted or typed text, or nil. A bare domain
     /// ("apple.com", "www.apple.com/mac") gets "https://".
     static func link(from text: String?) -> String? {
