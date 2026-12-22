@@ -67,19 +67,21 @@ final class AppStore: ObservableObject {
     /// second path POSTs the same card. Entries are removed when that path ends.
     private var inFlightCardUploads: Set<UUID> = []
     private let pendingPhotos: PendingPhotoQueue
+    /// Edits and deletes the server does not have yet.
+    private let pendingChanges: PendingChangeQueue
     private var isCompletingPhotos = false
     /// The running (or last) background completion; tests wait for it.
     private(set) var photoCompletion: Task<Void, Never>?
     private var photoCompletionRequested = false
-    /// AI answers on their way to the server. An edit made meanwhile is sent after them.
-    private var answerSaves: [UUID: AnswerSave] = [:]
-    /// The last edit waiting behind an answer, per card. Later edits wait for it, so
-    /// they reach the server in the order the user made them.
-    private var waitingEdits: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Cards with an edit on its way, so the edits of a card never overtake each other.
+    private var sendingEdits: Set<UUID> = []
+    private var sendingDeletes: Set<String> = []
     /// When each card last reached the server, on a counter: a list requested before
     /// that is older than the card and must not overwrite or delete it.
     private var serverWriteCount = 0
     private var lastServerWrite: [UUID: Int] = [:]
+    /// The same for deleted cards, by server id: an older list must not bring them back.
+    private var lastServerDelete: [String: Int] = [:]
     /// Bumped by resetLocalData(); a sync that started before a reset drops its API response.
     private var resetGeneration = 0
 
@@ -108,8 +110,10 @@ final class AppStore: ObservableObject {
         setFoldersAPI: @escaping FolderSetter = { try await CardAPIService.setFolders(serverID: $0, folderIDs: $1) },
         createClipAPI: @escaping ClipCreator = { try await CardAPIService.createCard($0) },
         uploadImage: @escaping ImageUploader = { try await CardAPIService.uploadImage($0) },
-        pendingPhotos: PendingPhotoQueue? = nil
+        pendingPhotos: PendingPhotoQueue? = nil,
+        pendingChanges: PendingChangeQueue? = nil
     ) {
+        self.pendingChanges = pendingChanges ?? PendingChangeQueue(for: context)
         self.pendingPhotos = pendingPhotos ?? PendingPhotoQueue()
         self.uploadImage = uploadImage
         self.fetchClips = fetchClips
@@ -336,7 +340,7 @@ final class AppStore: ObservableObject {
             pendingPhotos[id] = nil
             return true
         }
-        guard let serverID = card.serverID else { return true }
+        guard card.serverID != nil else { return true }
 
         let response: ScreenshotAIResponse
         do {
@@ -363,44 +367,10 @@ final class AppStore: ObservableObject {
             completed.content = PhotoAI.joined(response.description, entry.details)
         }
         if entry.kindPicked != true { completed.contentKind = current.contentKind ?? response.contentKind }
-        do {
-            // Server first: a local-only change would be undone by the next sync.
-            let sent = completed
-            let task = Task { try await updateCardAPI(serverID, sent) }
-            answerSaves[id] = AnswerSave(before: current, completed: sent, task: task)
-            defer { answerSaves[id] = nil }
-            try await task.value
-        } catch is CancellationError {
-            return false
-        } catch NetworkError.transport {
-            // The photo was already sent, so this is a try too.
-            pendingPhotos.countFailure(id)
-            return false
-        } catch {
-            pendingPhotos.countFailure(id)
-            return true
-        }
+        storeAndQueueEdit(completed)
         pendingPhotos[id] = nil
-        if let latest = cdCard(id: id).map(self.card(from:)) {
-            storeEdits(Self.applying(completed, over: current, to: latest))
-            markServerWrite(id)
-        }
+        await sendEdit(id)
         return true
-    }
-
-    private struct AnswerSave {
-        let before: Card
-        let completed: Card
-        let task: Task<Void, Error>
-    }
-
-    /// Adds the AI's answer to the fields the user has not changed since `before`.
-    private static func applying(_ completed: Card, over before: Card, to card: Card) -> Card {
-        var card = card
-        if card.title == before.title { card.title = completed.title }
-        if card.content == before.content { card.content = completed.content }
-        if card.contentKind == before.contentKind { card.contentKind = completed.contentKind }
-        return card
     }
 
     private func markServerWrite(_ id: UUID) {
@@ -428,38 +398,105 @@ final class AppStore: ObservableObject {
     /// card's `imageURL` / `imageData` changed (replaced or removed); only then are they
     /// stored and sent, so a text-only edit never touches the image.
     func updateCard(_ card: Card, imageChange: CardImageChange = .unchanged) {
-        guard storeEdits(card, imageChange: imageChange) else { return }
-
-        guard hasCredentials(), let serverID = card.serverID else { return }
-        let answerSave = answerSaves[card.id]
-        let previousEdit = waitingEdits[card.id]?.task
-        guard answerSave != nil || previousEdit != nil else {
-            Task { await sendEdit(serverID, card, imageChange) }
-            return
-        }
-
-        // The server keeps the last update it gets: the user's goes after the AI's.
-        let token = UUID()
-        let generation = resetGeneration
-        let task = Task {
-            var card = card
-            if let answerSave, (try? await answerSave.task.value) != nil {
-                card = Self.applying(answerSave.completed, over: answerSave.before, to: card)
-            }
-            await previousEdit?.value
-            guard generation == resetGeneration else { return }
-            await sendEdit(serverID, card, imageChange)
-            if waitingEdits[card.id]?.token == token { waitingEdits[card.id] = nil }
-        }
-        waitingEdits[card.id] = (token, task)
+        guard storeAndQueueEdit(card, imageChange: imageChange) else { return }
+        Task { await sendEdit(card.id) }
     }
 
-    private func sendEdit(_ serverID: String, _ card: Card, _ imageChange: CardImageChange) async {
-        if imageChange == .unchanged {
-            try? await updateCardAPI(serverID, card)
-        } else {
-            try? await updateCardImageAPI(serverID, card, imageChange)
+    /// Stores an edit and queues it until the server has it. False when the card is gone.
+    /// A card that was never sent needs no queue: its upload sends what is stored.
+    @discardableResult
+    private func storeAndQueueEdit(_ card: Card, imageChange: CardImageChange = .unchanged) -> Bool {
+        guard let stored = cdCard(id: card.id).map(self.card(from:)) else { return false }
+        let serverID = stored.serverID ?? card.serverID
+        let fields = Self.changedFields(from: stored, to: card, imageChange: imageChange)
+        if !fields.isEmpty, serverID != nil || inFlightCardUploads.contains(card.id) {
+            pendingChanges.addEdit(card.id, serverID: serverID, fields: fields)
         }
+        return storeEdits(card, imageChange: imageChange)
+    }
+
+    /// Core Data keys of the editable fields that differ.
+    private static func changedFields(from old: Card, to new: Card, imageChange: CardImageChange) -> Set<String> {
+        func visible(_ tags: [String]) -> [String] { tags.filter { !$0.hasPrefix("_") } }
+        var fields: Set<String> = []
+        if old.title != new.title { fields.insert("title") }
+        if old.description != new.description { fields.insert("cardDescription") }
+        if old.content != new.content { fields.insert("content") }
+        if visible(old.tags) != visible(new.tags) { fields.insert("tagsJSON") }
+        if old.isPrivate != new.isPrivate { fields.insert("isPrivate") }
+        if old.contentKind != new.contentKind { fields.insert("contentKind") }
+        if imageChange != .unchanged { fields.insert("imageURL") }
+        return fields
+    }
+
+    /// Sends the card as it is now until the server has its last edit. A failed edit stays
+    /// queued for the next sync. False when there is no connection.
+    @discardableResult
+    private func sendEdit(_ id: UUID) async -> Bool {
+        guard sendingEdits.insert(id).inserted else { return true }
+        defer { sendingEdits.remove(id) }
+        while hasCredentials(), let edit = pendingChanges.edits[id] {
+            guard let card = cdCard(id: id).map(card(from:)) else {
+                pendingChanges.removeEdit(id)
+                return true
+            }
+            // Still being created: the upload sends the edit when it ends.
+            guard let serverID = card.serverID ?? edit.serverID else { return true }
+            do {
+                if edit.fields.contains("imageURL") {
+                    try await updateCardImageAPI(serverID, card, (card.imageURL ?? "").isEmpty ? .removed : .replaced)
+                } else {
+                    try await updateCardAPI(serverID, card)
+                }
+                markServerWrite(id)
+                if pendingChanges.edits[id]?.revision == edit.revision { pendingChanges.removeEdit(id) }
+            } catch {
+                // Edited again meanwhile: try once more with the new values.
+                guard let latest = pendingChanges.edits[id], latest.revision != edit.revision else {
+                    return !Self.isConnectionFailure(error)
+                }
+            }
+        }
+        return true
+    }
+
+    /// Deletes a queued card on the server. A failed delete stays queued until it works or a
+    /// list no longer has the card. False when there is no connection.
+    @discardableResult
+    private func sendDelete(_ serverID: String) async -> Bool {
+        guard hasCredentials(), pendingChanges.deletes.contains(serverID),
+              sendingDeletes.insert(serverID).inserted else { return true }
+        defer { sendingDeletes.remove(serverID) }
+        do {
+            try await deleteCardAPI(serverID)
+        } catch {
+            return !Self.isConnectionFailure(error)
+        }
+        serverWriteCount += 1
+        lastServerDelete[serverID] = serverWriteCount
+        pendingChanges.removeDelete(serverID)
+        return true
+    }
+
+    private static func isConnectionFailure(_ error: Error) -> Bool {
+        if case NetworkError.transport = error { return true }
+        return error is CancellationError
+    }
+
+    /// The server created a card. One the user deleted meanwhile is deleted there too,
+    /// and an edit made meanwhile is sent.
+    private func cardWasCreated(_ id: UUID, serverID: String) {
+        guard let object = cdCard(id: id) else {
+            // A list may have brought it back before its id was known here.
+            if let copy = cdCard(serverID: serverID) { context.delete(copy) }
+            pendingChanges.addDelete(serverID)
+            Task { await sendDelete(serverID) }
+            return
+        }
+        object.setValue(serverID, forKey: "serverID")
+        object.setValue(SyncStatus.synced.rawValue, forKey: "syncStatus")
+        markServerWrite(id)
+        Task { await sendEdit(id) }
     }
 
     /// Stores the editable fields on this device only. False when the card is gone.
@@ -482,14 +519,15 @@ final class AppStore: ObservableObject {
     }
 
     func deleteCard(id: UUID) {
-        let serverID = cards.first(where: { $0.id == id })?.serverID
         guard let object = cdCard(id: id) else { return }
+        let serverID = object.value(forKey: "serverID") as? String
+        if let serverID { pendingChanges.addDelete(serverID) }
+        pendingChanges.removeEdit(id)
         context.delete(object)
         save()
         reload()
 
-        guard hasCredentials(), let serverID else { return }
-        Task { try? await deleteCardAPI(serverID) }
+        if let serverID { Task { await sendDelete(serverID) } }
     }
 
     @discardableResult
@@ -544,12 +582,13 @@ final class AppStore: ObservableObject {
     }
 
     /// Cards and collections that exist only on this device (offline or never
-    /// uploaded). Edits and deletes are sent at once and never queued, so there
-    /// is nothing else local-only to lose.
+    /// uploaded), plus cards with an edit the server does not have. A pending
+    /// delete is not counted: losing it brings the card back, so nothing is lost.
     var unsyncedItemCount: Int {
         let cards = fetchCards().filter {
             ($0.value(forKey: "syncStatus") as? String) == SyncStatus.offline.rawValue
                 || ($0.value(forKey: "serverID") as? String) == nil
+                || ($0.value(forKey: "id") as? UUID).map { pendingChanges.edits[$0] != nil } == true
         }.count
         let collections = fetchCollections().filter {
             ($0.value(forKey: "serverID") as? String) == nil
@@ -568,8 +607,9 @@ final class AppStore: ObservableObject {
         lastSyncedAt = nil
         clips = []
         pendingPhotos.removeAll()
+        pendingChanges.removeAll()
         lastServerWrite.removeAll()
-        waitingEdits.removeAll()
+        lastServerDelete.removeAll()
 
         for entity in ["CDCard", "CDCollection"] {
             let request = NSFetchRequest<NSManagedObject>(entityName: entity)
@@ -753,12 +793,10 @@ final class AppStore: ObservableObject {
                 let card = card(from: object)
                 let folderServerID = card.collectionID
                     .flatMap { cdCollection(id: $0)?.value(forKey: "serverID") as? String }
+                pendingChanges.removeUncreatedEdit(id)   // sent with the card itself
                 let remote = try await createCard(card, folderServerID)
-                if let remoteServerID = remote.serverID, let object = cdCard(id: id) {
-                    object.setValue(remoteServerID, forKey: "serverID")
-                    markServerWrite(id)
-                    object.setValue(SyncStatus.synced.rawValue, forKey: "syncStatus")
-                }
+                guard generation == resetGeneration else { return }
+                if let remoteServerID = remote.serverID { cardWasCreated(id, serverID: remoteServerID) }
             } catch {
                 // Skip if upload fails; keep it local/offline
             }
@@ -766,12 +804,24 @@ final class AppStore: ObservableObject {
         save()
         reload()   // uploads must show even when the fetch below fails
         
-        // 2. Fetch and reconcile
+        // 2. Deletes the server does not have yet
+        for serverID in pendingChanges.deletes {
+            guard await sendDelete(serverID) else { break }
+        }
+
+        // 3. Fetch and reconcile, then send the waiting edits: this way an old edit
+        // carries what changed elsewhere in the fields the user did not touch.
         do {
             let requestedAt = serverWriteCount
+            let waitingDeletes = pendingChanges.deletes
             let remote = try await fetchRemoteCards()
             guard generation == resetGeneration else { return }
             reconcileCards(remote, requestedAt: requestedAt)
+            // Already gone from the server: nothing left to delete.
+            waitingDeletes.subtracting(remote.compactMap(\.serverID)).forEach(pendingChanges.removeDelete)
+            for id in pendingChanges.edits.keys {
+                guard await sendEdit(id) else { break }
+            }
         } catch {
             // Offline / unreachable → keep the cached cards.
         }
@@ -783,6 +833,7 @@ final class AppStore: ObservableObject {
     /// the async Task so the POST body carries the correct folder_id.
     private func pushNewCard(_ card: Card) {
         guard hasCredentials() else { return }
+        let generation = resetGeneration
         setSyncStatus(.syncing, for: card.id)
         inFlightCardUploads.insert(card.id)
         // A collection without a folder id yet: wait for its in-flight create, or
@@ -812,11 +863,11 @@ final class AppStore: ObservableObject {
                     return
                 }
                 do {
+                    pendingChanges.removeUncreatedEdit(card.id)   // sent with the card itself
                     let remote = try await createCard(current, folderServerID)
-                    if let object = cdCard(id: card.id) {
-                        object.setValue(remote.serverID, forKey: "serverID")
-                        markServerWrite(card.id)
-                        object.setValue(SyncStatus.synced.rawValue, forKey: "syncStatus")
+                    guard generation == resetGeneration else { return }
+                    if let serverID = remote.serverID {
+                        cardWasCreated(card.id, serverID: serverID)
                         save()
                         reload()
                         inFlightCardUploads.remove(card.id)
@@ -1078,22 +1129,32 @@ final class AppStore: ObservableObject {
         for dto in remote where dto.clipExpiresAt == nil {
             guard let remoteID = dto.serverID else { continue }
             remoteServerIDs.insert(remoteID)
-            
+            // Deleted here: waiting to be sent, or sent after this list was requested.
+            if pendingChanges.deletes.contains(remoteID) { continue }
+            if let requestedAt, let delete = lastServerDelete[remoteID], delete > requestedAt { continue }
+
             if let existingObject = localCards.first(where: { ($0.value(forKey: "serverID") as? String) == remoteID }) {
                 if isNewerThanList(existingObject) { continue }
                 // Update text fields of the existing local card, leaving imageData untouched!
-                existingObject.setValue(dto.title.isEmpty ? "Untitled" : dto.title, forKey: "title")
-                existingObject.setValue(dto.description, forKey: "cardDescription")
-                existingObject.setValue(dto.website, forKey: "content")
-                existingObject.setValue(encodeTags(dto.tags), forKey: "tagsJSON")
-                existingObject.setValue(dto.price, forKey: "price")
-                existingObject.setValue(dto.site, forKey: "site")
-                existingObject.setValue(dto.published, forKey: "published")
-                existingObject.setValue(dto.isPrivate, forKey: "isPrivate")
-                existingObject.setValue(dto.contentKind?.rawValue, forKey: "contentKind")
-                existingObject.setValue(encodeTags(dto.folderServerIDs), forKey: "folderIDsJSON")
-                existingObject.setValue(dto.imageURL, forKey: "imageURL")
-                
+                // Fields with an edit the server does not have yet keep the user's value.
+                let edited = (existingObject.value(forKey: "id") as? UUID).flatMap { pendingChanges.edits[$0]?.fields } ?? []
+                let values: [String: Any?] = [
+                    "title": dto.title.isEmpty ? "Untitled" : dto.title,
+                    "cardDescription": dto.description,
+                    "content": dto.website,
+                    "tagsJSON": encodeTags(dto.tags),
+                    "price": dto.price,
+                    "site": dto.site,
+                    "published": dto.published,
+                    "isPrivate": dto.isPrivate,
+                    "contentKind": dto.contentKind?.rawValue,
+                    "folderIDsJSON": encodeTags(dto.folderServerIDs),
+                    "imageURL": dto.imageURL,
+                ]
+                for (key, value) in values where !edited.contains(key) {
+                    existingObject.setValue(value, forKey: key)
+                }
+
                 if let folderServerID = dto.folderServerID,
                    let folder = cdCollection(serverID: folderServerID) {
                     existingObject.setValue(folder.value(forKey: "id") as? UUID, forKey: "collectionID")
@@ -1119,6 +1180,7 @@ final class AppStore: ObservableObject {
             
             if status == SyncStatus.synced.rawValue, let sid = serverID, !remoteServerIDs.contains(sid),
                !isNewerThanList(object) {
+                (object.value(forKey: "id") as? UUID).map(pendingChanges.removeEdit)
                 context.delete(object)
             }
         }
