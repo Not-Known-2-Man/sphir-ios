@@ -397,21 +397,30 @@ final class AppStore: ObservableObject {
     /// Update the editable fields of an existing card. `imageChange` says whether the
     /// card's `imageURL` / `imageData` changed (replaced or removed); only then are they
     /// stored and sent, so a text-only edit never touches the image.
-    func updateCard(_ card: Card, imageChange: CardImageChange = .unchanged) {
-        guard storeAndQueueEdit(card, imageChange: imageChange) else { return }
+    /// `original` is the card as the edit screen opened it: a field the user left alone keeps
+    /// its stored value, which a sync or the photo AI may have changed meanwhile.
+    func updateCard(_ card: Card, from original: Card? = nil, imageChange: CardImageChange = .unchanged) {
+        guard storeAndQueueEdit(card, from: original, imageChange: imageChange) else { return }
         Task { await sendEdit(card.id) }
     }
 
     /// Stores an edit and queues it until the server has it. False when the card is gone.
     /// A card that was never sent needs no queue: its upload sends what is stored.
     @discardableResult
-    private func storeAndQueueEdit(_ card: Card, imageChange: CardImageChange = .unchanged) -> Bool {
+    private func storeAndQueueEdit(_ card: Card, from original: Card? = nil, imageChange: CardImageChange = .unchanged) -> Bool {
         guard let stored = cdCard(id: card.id).map(self.card(from:)) else { return false }
         let serverID = stored.serverID ?? card.serverID
-        let fields = Self.changedFields(from: stored, to: card, imageChange: imageChange)
+        let fields = Self.changedFields(from: original ?? stored, to: card, imageChange: imageChange)
         if !fields.isEmpty, serverID != nil || inFlightCardUploads.contains(card.id) {
             pendingChanges.addEdit(card.id, serverID: serverID, fields: fields)
         }
+        var card = card
+        if !fields.contains("title") { card.title = stored.title }
+        if !fields.contains("cardDescription") { card.description = stored.description }
+        if !fields.contains("content") { card.content = stored.content }
+        if !fields.contains("tagsJSON") { card.tags = stored.tags }
+        if !fields.contains("isPrivate") { card.isPrivate = stored.isPrivate }
+        if !fields.contains("contentKind") { card.contentKind = stored.contentKind }
         return storeEdits(card, imageChange: imageChange)
     }
 
@@ -472,10 +481,14 @@ final class AppStore: ObservableObject {
         } catch {
             return !Self.isConnectionFailure(error)
         }
+        deleteIsDone(serverID)
+        return true
+    }
+
+    private func deleteIsDone(_ serverID: String) {
         serverWriteCount += 1
         lastServerDelete[serverID] = serverWriteCount
         pendingChanges.removeDelete(serverID)
-        return true
     }
 
     private static func isConnectionFailure(_ error: Error) -> Bool {
@@ -818,7 +831,7 @@ final class AppStore: ObservableObject {
             guard generation == resetGeneration else { return }
             reconcileCards(remote, requestedAt: requestedAt)
             // Already gone from the server: nothing left to delete.
-            waitingDeletes.subtracting(remote.compactMap(\.serverID)).forEach(pendingChanges.removeDelete)
+            waitingDeletes.subtracting(remote.compactMap(\.serverID)).forEach(deleteIsDone)
             for id in pendingChanges.edits.keys {
                 guard await sendEdit(id) else { break }
             }

@@ -27,6 +27,8 @@ struct PendingChangesTests {
         var duringUpdate: (() async -> Void)?
         var duringCreate: (() async -> Void)?
         var duringList: (() async -> Void)?
+        /// Runs once, after a card is deleted and before the answer arrives.
+        var afterDelete: (() async -> Void)?
 
         func connected() throws {
             if !online { throw NetworkError.transport(URLError(.notConnectedToInternet)) }
@@ -74,10 +76,13 @@ struct PendingChangesTests {
             return remote
         }
 
-        func delete(_ id: String) throws {
+        func delete(_ id: String) async throws {
             deleteCalls += 1
             try connected()
             guard rows.removeValue(forKey: id) != nil else { throw NetworkError.server(status: 404, body: nil) }
+            let hook = afterDelete
+            afterDelete = nil
+            await hook?()
         }
     }
 
@@ -102,7 +107,7 @@ struct PendingChangesTests {
             fetchCards: { try await server.list() },
             updateCardAPI: { try await server.update($0, $1, .unchanged) },
             updateCardImageAPI: { try await server.update($0, $1, $2) },
-            deleteCardAPI: { try server.delete($0) },
+            deleteCardAPI: { try await server.delete($0) },
             pendingChanges: PendingChangeQueue(defaults: defaults)
         )
     }
@@ -268,6 +273,22 @@ struct PendingChangesTests {
             await settle()
         }
         await store.syncCards()
+        #expect(store.cards.isEmpty)
+    }
+
+    @Test func anOlderListArrivingLastDoesNotBringADeletedCardBack() async throws {
+        let card = try await syncedCard()
+        var answered = false
+        server.afterDelete = { while !answered { try? await Task.sleep(for: .milliseconds(5)) } }
+        server.duringList = { [self] in
+            store.deleteCard(id: card.id)
+            _ = await waitUntil { server.rows.isEmpty }
+            await store.syncCards()   // a newer list, already without the card
+        }
+        await store.syncCards()
+        #expect(store.cards.isEmpty)
+        answered = true
+        await settle()
         #expect(store.cards.isEmpty)
     }
 

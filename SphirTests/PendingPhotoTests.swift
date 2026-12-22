@@ -225,6 +225,28 @@ struct PendingPhotoTests {
         #expect(saved(id)?.title == "Edit 3")
     }
 
+    /// The edit screen keeps the values from when it opened: only what the user changed counts.
+    @Test(arguments: [false, true])
+    func anEditorOpenedBeforeTheAnswerDoesNotUndoIt(savedAfterTheAnswer: Bool) async throws {
+        var opened: Card?
+        func saveTags() {
+            guard let opened else { return }
+            var edited = opened
+            edited.tags = ["mine"]
+            store.updateCard(edited, from: opened)
+        }
+        fake.duringAnswer = { [store] in opened = store.cards.first }
+        if !savedAfterTheAnswer { fake.duringUpdate = { saveTags() } }
+        let id = await saveOfflineThenSync()
+        if savedAfterTheAnswer { saveTags() }
+        #expect(await waitUntil { fake.updates.count == 2 })
+        #expect(fake.updates.map(\.title) == ["Handheld console", "Handheld console"])
+        #expect(fake.updates.last?.content == "A white console.\n\nCamera: iPhone")
+        #expect(saved(id)?.title == "Handheld console")
+        #expect(saved(id)?.contentKind == .tool)
+        #expect(saved(id)?.tags == ["mine"])
+    }
+
     @Test func anEditIsStillSentWhenSavingTheAnswerFails() async {
         fake.duringUpdate = { [store] in
             guard var card = store.cards.first else { return }
