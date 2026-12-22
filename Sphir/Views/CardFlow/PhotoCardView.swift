@@ -26,6 +26,8 @@ struct PhotoCardView: View {
     @State private var didStart = false
     /// True once the user touches the kind picker, so the AI answer no longer changes it.
     @State private var userPickedKind = false
+    /// Same for the collection picker.
+    @State private var userPickedCollection = false
     @State private var isAILoading = false
     @State private var showAILabel = false
     /// Waiting for the user to answer the AI question.
@@ -218,6 +220,7 @@ struct PhotoCardView: View {
             currentCollectionID: selectedCollectionID,
             currentContentKind: contentKind,
             userPickedKind: userPickedKind,
+            userPickedCollection: userPickedCollection,
             response: response,
             collections: appStore.collections
         )
@@ -369,6 +372,7 @@ struct PhotoCardView: View {
                 ForEach(appStore.collections) { collection in
                     Button {
                         selectedCollectionID = collection.id
+                        userPickedCollection = true
                     } label: {
                         if collection.id == selectedCollectionID {
                             Label(collection.name, systemImage: "checkmark")

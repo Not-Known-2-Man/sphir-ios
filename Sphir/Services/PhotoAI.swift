@@ -70,7 +70,7 @@ struct PhotoAIConsentCard: View {
             Label("Let AI recognize your photos?", systemImage: "sparkles")
                 .font(SphirFont.body(15, weight: .semibold))
                 .foregroundColor(SphirColor.textPrimary)
-            Text("Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. You can change this in Settings.")
+            Text("Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings.")
                 .font(SphirFont.body(13))
                 .foregroundColor(SphirColor.mutedText)
                 .fixedSize(horizontal: false, vertical: true)

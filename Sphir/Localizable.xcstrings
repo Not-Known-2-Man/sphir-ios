@@ -2456,19 +2456,19 @@
         }
       }
     },
-    "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. You can change this in Settings.": {
+    "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. You can change this in Settings."
+            "value": "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sphir envía la foto a Claude, una IA de Anthropic, para completar la tarjeta. Si eliges solo texto, se envía únicamente el texto encontrado en la foto. Puedes cambiarlo en Ajustes."
+            "value": "Sphir envía la foto a Claude, una IA de Anthropic, para completar la tarjeta. Si eliges solo texto, se envía únicamente el texto encontrado en la foto. También se envían los nombres de tus colecciones, para sugerir una. Puedes cambiarlo en Ajustes."
           }
         }
       }
@@ -2524,19 +2524,19 @@
         }
       }
     },
-    "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent.": {
+    "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent."
+            "value": "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activado: tus fotos se envían a Claude, de Anthropic, para completar la tarjeta. Desactivado: solo se envía el texto encontrado en ellas."
+            "value": "Activado: tus fotos se envían a Claude, de Anthropic, para completar la tarjeta. Desactivado: solo se envía el texto encontrado en ellas. También se envían los nombres de tus colecciones."
           }
         }
       }

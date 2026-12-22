@@ -86,4 +86,36 @@ struct PhotoAITests {
         await session.signOut()
         #expect(defaults.object(forKey: PhotoAI.allowedKey) == nil)
     }
+
+    /// The share extension can clear the credentials on a 401 without `clearSession` running.
+    @Test(arguments: [("b@example.com", false), ("a@example.com", true)])
+    func onlyTheSameAccountKeepsThePermission(email: String, kept: Bool) async throws {
+        let name = "PhotoAITests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("a@example.com", forKey: "auth.dataOwner")
+        defaults.set(true, forKey: PhotoAI.allowedKey)
+        let session = AuthSession(
+            isLoggedIn: false, isMock: false,
+            wipeLocalData: {}, clearKeychain: {},
+            signInRequest: { email, _ in SignInResponse(token: "t", uid: email, client: nil, firstName: nil, lastName: nil) },
+            saveCredentials: { _ in },
+            meRequest: { throw Offline() },
+            defaults: defaults
+        )
+        try await session.signIn(email: email, password: "x")
+        #expect((defaults.object(forKey: PhotoAI.allowedKey) != nil) == kept)
+    }
+
+    @Test(arguments: [true, false])
+    func theAIOnlyChoosesTheCollectionWhenTheUserDidNot(userPicked: Bool) {
+        let mine = Collection(name: "Mine", cardCount: 0, serverID: "1")
+        let suggested = Collection(name: "Suggested", cardCount: 0, serverID: "2")
+        let merged = ScreenshotAI.merge(
+            currentTitle: "", currentContent: "", ocrTitle: "", ocrContent: "",
+            currentCollectionID: mine.id, userPickedCollection: userPicked,
+            response: .init(ai: true, suggestedCollectionID: "2"), collections: [mine, suggested]
+        )
+        #expect(merged.selectedCollectionID == (userPicked ? mine.id : suggested.id))
+    }
 }

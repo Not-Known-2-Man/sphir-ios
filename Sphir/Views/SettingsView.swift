@@ -206,7 +206,7 @@ struct SettingsView: View {
             }
             .tint(SphirColor.taupe)
             .accessibilityIdentifier("photoAIToggle")
-            Text("On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent.")
+            Text("On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too.")
                 .font(SphirFont.body(12))
                 .foregroundColor(SphirColor.mutedText)
                 .fixedSize(horizontal: false, vertical: true)

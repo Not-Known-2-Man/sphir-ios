@@ -35,6 +35,8 @@ struct ScreenshotCardView: View {
     @State private var contentKind: ContentKind?
     /// True once the user touches the kind picker, so the AI answer no longer changes it.
     @State private var userPickedKind = false
+    /// Same for the collection picker.
+    @State private var userPickedCollection = false
 
     private var selectedCollection: Collection? {
         appStore.collections.first { $0.id == selectedCollectionID }
@@ -209,6 +211,7 @@ struct ScreenshotCardView: View {
             currentCollectionID: selectedCollectionID,
             currentContentKind: contentKind,
             userPickedKind: userPickedKind,
+            userPickedCollection: userPickedCollection,
             response: response,
             collections: appStore.collections
         )
@@ -401,6 +404,7 @@ struct ScreenshotCardView: View {
                 ForEach(appStore.collections) { collection in
                     Button {
                         selectedCollectionID = collection.id
+                        userPickedCollection = true
                     } label: {
                         if collection.id == selectedCollectionID {
                             Label(collection.name, systemImage: "checkmark")
