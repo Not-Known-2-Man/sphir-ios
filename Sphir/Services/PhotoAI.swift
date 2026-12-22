@@ -12,7 +12,7 @@ import SwiftUI
 enum PhotoAI {
     /// UserDefaults Bool: missing until the user answers, cleared when the session ends
     /// so another account on the same iPhone is asked again.
-    static let allowedKey = "photoAI.allowed"
+    nonisolated static let allowedKey = "photoAI.allowed"
 
     /// The AI's answer, or nil when there is nothing to send or no answer arrived.
     static func answer(

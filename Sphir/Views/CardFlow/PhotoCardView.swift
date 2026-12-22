@@ -29,6 +29,9 @@ struct PhotoCardView: View {
     /// Same for the collection picker.
     @State private var userPickedCollection = false
     @State private var isAILoading = false
+    /// What the app wrote by itself, so a card saved early is completed later.
+    @State private var draft: PendingPhoto?
+    @State private var recognition: Task<Void, Never>?
     @State private var showAILabel = false
     /// Waiting for the user to answer the AI question.
     @State private var pendingAI: AIRequest?
@@ -65,7 +68,7 @@ struct PhotoCardView: View {
                                 PhotoAIConsentCard { allowed in
                                     photoAIAllowed = allowed
                                     self.pendingAI = nil
-                                    Task { await enrichWithAI(pendingAI) }
+                                    recognition = Task { await enrichWithAI(pendingAI) }
                                 }
                             }
                             PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
@@ -175,7 +178,8 @@ struct PhotoCardView: View {
             title = "Photo"
         }
         let defaultTitle = title
-        Task { await recognize(picked, defaultTitle: defaultTitle, details: details) }
+        draft = PendingPhoto(title: defaultTitle, content: details, details: details, textRead: false)
+        recognition = Task { await recognize(picked, defaultTitle: defaultTitle, details: details) }
     }
 
     private struct AIRequest {
@@ -189,7 +193,9 @@ struct PhotoCardView: View {
     /// On-device text first (it also works offline), then the AI.
     private func recognize(_ picked: UIImage, defaultTitle: String, details: String) async {
         let text = await OCRService.recognizeText(in: picked)
+        guard !Task.isCancelled else { return }
         let draft = PhotoAI.photoDraft(ocrText: text, defaultTitle: defaultTitle, metadata: details)
+        self.draft = PendingPhoto(title: draft.title, content: draft.content, details: details, textRead: true)
         if title == defaultTitle { title = draft.title }
         if content == details { content = draft.content }
 
@@ -231,13 +237,17 @@ struct PhotoCardView: View {
         showAILabel = merged.showAILabel
     }
 
+    /// Never makes the user wait: whatever is unfinished continues after saving.
     private func save() {
+        recognition?.cancel()
+        let unfinished = draft.flatMap { !showAILabel && (photoAIAllowed != false || !$0.textRead) ? $0 : nil }
         appStore.addPhotoCard(
             title: title,
             content: content,
             imageData: imageData,
             collectionID: selectedCollectionID,
-            contentKind: contentKind
+            contentKind: contentKind,
+            pending: unfinished
         )
         showSuccess = true
     }

@@ -24,6 +24,8 @@ struct ScreenshotCardView: View {
     @State private var showAILabel = false
     /// Identifies the latest screenshot, so a late AI answer for an older one is ignored.
     @State private var aiRequestID = UUID()
+    /// What OCR wrote, so a card saved before the AI answered is completed later.
+    @State private var draft: PendingPhoto?
     /// Waiting for the user to answer the AI question.
     @State private var pendingAI: AIRequest?
     @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
@@ -175,6 +177,7 @@ struct ScreenshotCardView: View {
             let ocrTitle = firstLine(of: text)
             content = text
             title = ocrTitle
+            draft = PendingPhoto(title: ocrTitle, content: text, details: "", textRead: true)
             noTextFound = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             isProcessing = false
 
@@ -223,12 +226,14 @@ struct ScreenshotCardView: View {
     }
 
     private func save() {
+        aiRequestID = UUID()   // an answer still on its way is no longer needed
         appStore.addScreenshotCard(
             title: title,
             content: content,
             imageData: imageData,
             collectionID: selectedCollectionID,
-            contentKind: contentKind
+            contentKind: contentKind,
+            pending: showAILabel || photoAIAllowed == false ? nil : draft
         )
         showSuccess = true
     }
