@@ -24,7 +24,10 @@ struct PendingPhotoTests {
         var asked = 0
         var updateFails = false
         var updates: [(serverID: String, title: String, content: String)] = []
-        var duringAnswer: (() -> Void)?
+        var duringAnswer: (() async -> Void)?
+        var recognizeError: Error?
+        /// The server's card list; keeps the local cache by default.
+        var list: () async throws -> [BusinessDTO] = { throw URLError(.notConnectedToInternet) }
 
         func connected() throws {
             if !online { throw NetworkError.transport(URLError(.notConnectedToInternet)) }
@@ -51,7 +54,7 @@ struct PendingPhotoTests {
                 return remote
             },
             hasCredentials: { true },
-            fetchCards: { throw URLError(.notConnectedToInternet) },
+            fetchCards: { try await fake.list() },
             updateCardAPI: { serverID, card in
                 try fake.connected()
                 if fake.updateFails { throw NetworkError.server(status: 500, body: nil) }
@@ -65,7 +68,8 @@ struct PendingPhotoTests {
                 recognize: { _ in
                     try fake.connected()
                     fake.asked += 1
-                    fake.duringAnswer?()
+                    await fake.duringAnswer?()
+                    if let error = fake.recognizeError { throw error }
                     return fake.answer
                 }
             )
@@ -84,6 +88,24 @@ struct PendingPhotoTests {
         return condition()
     }
 
+    private func sync() async {
+        await store.syncCards()
+        await store.photoCompletion?.value
+    }
+
+    /// Makes the next list answer only after `release`, like a slow request.
+    private func holdList(_ json: String) throws -> (started: () -> Bool, release: () -> Void) {
+        final class Gate { var started = false; var open = false }
+        let gate = Gate()
+        let list = try JSONDecoder().decode([BusinessDTO].self, from: Data(json.utf8))
+        fake.list = {
+            gate.started = true
+            while !gate.open { try await Task.sleep(for: .milliseconds(5)) }
+            return list
+        }
+        return ({ gate.started }, { gate.open = true })
+    }
+
     private func saved(_ id: UUID) -> Card? { store.cards.first { $0.id == id } }
 
     private func save(title: String = "Photo", content: String = "Camera: iPhone", textRead: Bool = true) -> UUID {
@@ -98,7 +120,7 @@ struct PendingPhotoTests {
         let id = save(title: title, content: content)
         #expect(await waitUntil { saved(id)?.syncStatus == .offline })
         fake.online = true
-        await store.syncCards()
+        await sync()
         return id
     }
 
@@ -111,7 +133,7 @@ struct PendingPhotoTests {
         #expect(fake.updates.map(\.title) == ["Handheld console"])
         #expect(fake.updates.map(\.serverID) == ["C1"])
 
-        await store.syncCards()
+        await sync()
         #expect(fake.asked == 1, "a completed photo is not sent again")
     }
 
@@ -128,9 +150,9 @@ struct PendingPhotoTests {
         #expect(await waitUntil { saved(id)?.title == "Meta Quest 3S" })
         #expect(saved(id)?.content == "Meta Quest 3S\n128 GB\n\nCamera: iPhone")
 
-        fake.online = true
         #expect(await waitUntil { saved(id)?.syncStatus == .offline })
-        await store.syncCards()
+        fake.online = true
+        await sync()
         #expect(saved(id)?.title == "Handheld console")
     }
 
@@ -160,7 +182,7 @@ struct PendingPhotoTests {
         fake.allowed = false
         let id = await saveOfflineThenSync()
         fake.allowed = true
-        await store.syncCards()
+        await sync()
         #expect(saved(id)?.title == "Photo")
         #expect(fake.asked == 0, "allowing photos later does not send older ones")
     }
@@ -170,7 +192,7 @@ struct PendingPhotoTests {
         let id = await saveOfflineThenSync()
         #expect(fake.asked == 0)
         fake.allowed = true
-        await store.syncCards()
+        await sync()
         #expect(saved(id)?.title == "Handheld console")
     }
 
@@ -179,21 +201,76 @@ struct PendingPhotoTests {
         let id = await saveOfflineThenSync()
         #expect(saved(id)?.title == "Photo")
         fake.updateFails = false
-        await store.syncCards()
+        await sync()
         #expect(saved(id)?.title == "Handheld console")
+    }
+
+    /// Closing the form always syncs, so a list requested before the save can arrive after it.
+    @Test func aListRequestedBeforeTheSaveDoesNotRemoveTheCard() async throws {
+        fake.online = true
+        fake.allowed = false
+        let list = try holdList("[]")
+        let running = Task { await sync() }
+        #expect(await waitUntil(list.started))
+        let id = save()
+        #expect(await waitUntil { saved(id)?.syncStatus == .synced })
+        list.release()
+        await running.value
+        #expect(saved(id)?.imageData != nil)
+    }
+
+    @Test func aListRequestedBeforeTheAnswerDoesNotUndoIt() async throws {
+        fake.online = true
+        let list = try holdList(#"[{"id":"C1","title":"Photo","website":"Camera: iPhone"}]"#)
+        var running: Task<Void, Never>?
+        fake.duringAnswer = { [store] in
+            running = running ?? Task { await store.syncCards() }
+            while !list.started() { await Task.yield() }
+        }
+        let id = save()
+        #expect(await waitUntil { saved(id)?.title == "Handheld console" })
+        list.release()
+        await running?.value
+        #expect(saved(id)?.title == "Handheld console")
+    }
+
+    @Test func timeoutsAlsoStopAfterThreeTries() async {
+        fake.recognizeError = NetworkError.transport(URLError(.timedOut))
+        _ = await saveOfflineThenSync()
+        for _ in 0..<4 { await sync() }
+        #expect(fake.asked == 3)
+    }
+
+    @Test func aCancelledRequestIsNotATry() async {
+        fake.recognizeError = CancellationError()
+        let id = await saveOfflineThenSync()
+        for _ in 0..<3 { await sync() }
+        fake.recognizeError = nil
+        await sync()
+        #expect(saved(id)?.title == "Handheld console")
+    }
+
+    @Test func aNoneKindChosenByTheUserIsKept() async {
+        let pending = PendingPhoto(title: "Photo", content: "", details: "", textRead: true, kindPicked: true)
+        let id = store.addPhotoCard(title: "Photo", content: "", imageData: photo, pending: pending).id
+        #expect(await waitUntil { saved(id)?.syncStatus == .offline })
+        fake.online = true
+        await sync()
+        #expect(saved(id)?.title == "Handheld console")
+        #expect(saved(id)?.contentKind == nil)
     }
 
     @Test func anUpdateTheServerKeepsRejectingStopsAfterThreeTries() async {
         fake.updateFails = true
         _ = await saveOfflineThenSync()
-        for _ in 0..<4 { await store.syncCards() }
+        for _ in 0..<4 { await sync() }
         #expect(fake.asked == 3)
     }
 
     @Test func aPhotoTheAICannotReadIsTriedThreeTimes() async {
         fake.answer = ScreenshotAIResponse(ai: false)
         _ = await saveOfflineThenSync()
-        for _ in 0..<4 { await store.syncCards() }
+        for _ in 0..<4 { await sync() }
         #expect(fake.asked == 3)
     }
 
@@ -202,7 +279,7 @@ struct PendingPhotoTests {
         #expect(await waitUntil { saved(id)?.syncStatus == .offline })
         store.deleteCard(id: id)
         fake.online = true
-        await store.syncCards()
+        await sync()
         #expect(fake.asked == 0)
         #expect(defaults.data(forKey: PendingPhotoQueue.key) == nil)
 

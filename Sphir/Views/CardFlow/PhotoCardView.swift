@@ -240,6 +240,7 @@ struct PhotoCardView: View {
     /// Never makes the user wait: whatever is unfinished continues after saving.
     private func save() {
         recognition?.cancel()
+        draft?.kindPicked = userPickedKind
         let unfinished = draft.flatMap { !showAILabel && (photoAIAllowed != false || !$0.textRead) ? $0 : nil }
         appStore.addPhotoCard(
             title: title,

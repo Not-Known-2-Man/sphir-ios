@@ -226,6 +226,7 @@ struct ScreenshotCardView: View {
     }
 
     private func save() {
+        draft?.kindPicked = userPickedKind
         aiRequestID = UUID()   // an answer still on its way is no longer needed
         appStore.addScreenshotCard(
             title: title,

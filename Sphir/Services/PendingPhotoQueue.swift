@@ -18,6 +18,8 @@ struct PendingPhoto: Codable, Equatable {
     /// False when the card was saved before the on-device text was read.
     var textRead: Bool
     var attempts = 0
+    /// True when the user touched the kind picker, even to choose none.
+    var kindPicked: Bool?
 
     func isUntitled(_ card: Card) -> Bool { Self.same(card.title, title) }
     func isUndescribed(_ card: Card) -> Bool { Self.same(card.content, content) }
