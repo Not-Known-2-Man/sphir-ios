@@ -23,6 +23,9 @@ struct PendingPhotoTests {
                                           suggestedCollectionID: "9", contentKind: .tool)
         var asked = 0
         var updateFails = false
+        var updateError: Error?
+        /// Runs once, while the next card update is on its way.
+        var duringUpdate: (() async throws -> Void)?
         var updates: [(serverID: String, title: String, content: String)] = []
         var duringAnswer: (() async -> Void)?
         var recognizeError: Error?
@@ -57,6 +60,10 @@ struct PendingPhotoTests {
             fetchCards: { try await fake.list() },
             updateCardAPI: { serverID, card in
                 try fake.connected()
+                let hook = fake.duringUpdate
+                fake.duringUpdate = nil
+                try await hook?()
+                if let error = fake.updateError { throw error }
                 if fake.updateFails { throw NetworkError.server(status: 500, body: nil) }
                 fake.updates.append((serverID, card.title, card.content))
             },
@@ -178,6 +185,34 @@ struct PendingPhotoTests {
         #expect(saved(id)?.title == "Edited")
     }
 
+    /// The server keeps the last update it gets, so the edit has to arrive after the AI's.
+    @Test func anEditMadeWhileTheAnswerIsBeingSavedReachesTheServerLast() async {
+        fake.duringUpdate = { [store] in
+            guard var card = store.cards.first else { return }
+            card.title = "Edited"
+            store.updateCard(card)
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        let id = await saveOfflineThenSync()
+        #expect(await waitUntil { fake.updates.count == 2 })
+        #expect(fake.updates.map(\.title) == ["Handheld console", "Edited"])
+        #expect(fake.updates.last?.content == "A white console.\n\nCamera: iPhone")
+        #expect(saved(id)?.title == "Edited")
+        #expect(saved(id)?.content == "A white console.\n\nCamera: iPhone")
+    }
+
+    @Test func anEditIsStillSentWhenSavingTheAnswerFails() async {
+        fake.duringUpdate = { [store] in
+            guard var card = store.cards.first else { return }
+            card.title = "Edited"
+            store.updateCard(card)
+            throw NetworkError.server(status: 500, body: nil)
+        }
+        let id = await saveOfflineThenSync()
+        #expect(await waitUntil { fake.updates.contains { $0.title == "Edited" && $0.content == "Camera: iPhone" } })
+        #expect(saved(id)?.title == "Edited")
+    }
+
     @Test func withoutPermissionThePhotoIsNeverSent() async {
         fake.allowed = false
         let id = await saveOfflineThenSync()
@@ -262,6 +297,14 @@ struct PendingPhotoTests {
 
     @Test func anUpdateTheServerKeepsRejectingStopsAfterThreeTries() async {
         fake.updateFails = true
+        _ = await saveOfflineThenSync()
+        for _ in 0..<4 { await sync() }
+        #expect(fake.asked == 3)
+    }
+
+    @Test(arguments: [URLError.Code.timedOut, .networkConnectionLost])
+    func aLostConnectionWhileSavingTheAnswerStopsAfterThreeTries(code: URLError.Code) async {
+        fake.updateError = NetworkError.transport(URLError(code))
         _ = await saveOfflineThenSync()
         for _ in 0..<4 { await sync() }
         #expect(fake.asked == 3)

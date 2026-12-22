@@ -71,6 +71,8 @@ final class AppStore: ObservableObject {
     /// The running (or last) background completion; tests wait for it.
     private(set) var photoCompletion: Task<Void, Never>?
     private var photoCompletionRequested = false
+    /// AI answers on their way to the server. An edit made meanwhile is sent after them.
+    private var answerSaves: [UUID: AnswerSave] = [:]
     /// When each card last reached the server, on a counter: a list requested before
     /// that is older than the card and must not overwrite or delete it.
     private var serverWriteCount = 0
@@ -360,24 +362,42 @@ final class AppStore: ObservableObject {
         if entry.kindPicked != true { completed.contentKind = current.contentKind ?? response.contentKind }
         do {
             // Server first: a local-only change would be undone by the next sync.
-            try await updateCardAPI(serverID, completed)
+            let sent = completed
+            let task = Task { try await updateCardAPI(serverID, sent) }
+            answerSaves[id] = AnswerSave(before: current, completed: sent, task: task)
+            defer { answerSaves[id] = nil }
+            try await task.value
         } catch is CancellationError {
             return false
         } catch NetworkError.transport {
+            // The photo was already sent, so this is a try too.
+            pendingPhotos.countFailure(id)
             return false
         } catch {
             pendingPhotos.countFailure(id)
             return true
         }
         pendingPhotos[id] = nil
-        if var latest = cdCard(id: id).map(self.card(from:)) {
-            if latest.title == current.title { latest.title = completed.title }
-            if latest.content == current.content { latest.content = completed.content }
-            if latest.contentKind == current.contentKind { latest.contentKind = completed.contentKind }
-            storeEdits(latest)
+        if let latest = cdCard(id: id).map(self.card(from:)) {
+            storeEdits(Self.applying(completed, over: current, to: latest))
             markServerWrite(id)
         }
         return true
+    }
+
+    private struct AnswerSave {
+        let before: Card
+        let completed: Card
+        let task: Task<Void, Error>
+    }
+
+    /// Adds the AI's answer to the fields the user has not changed since `before`.
+    private static func applying(_ completed: Card, over before: Card, to card: Card) -> Card {
+        var card = card
+        if card.title == before.title { card.title = completed.title }
+        if card.content == before.content { card.content = completed.content }
+        if card.contentKind == before.contentKind { card.contentKind = completed.contentKind }
+        return card
     }
 
     private func markServerWrite(_ id: UUID) {
@@ -408,10 +428,22 @@ final class AppStore: ObservableObject {
         guard storeEdits(card, imageChange: imageChange) else { return }
 
         guard hasCredentials(), let serverID = card.serverID else { return }
-        if imageChange == .unchanged {
-            Task { try? await updateCardAPI(serverID, card) }
-        } else {
-            Task { try? await updateCardImageAPI(serverID, card, imageChange) }
+        let answerSave = answerSaves[card.id]
+        let generation = resetGeneration
+        Task {
+            var card = card
+            if let answerSave {
+                // The server keeps the last update it gets: the user's goes after the AI's.
+                if (try? await answerSave.task.value) != nil {
+                    card = Self.applying(answerSave.completed, over: answerSave.before, to: card)
+                }
+                guard generation == resetGeneration else { return }
+            }
+            if imageChange == .unchanged {
+                try? await updateCardAPI(serverID, card)
+            } else {
+                try? await updateCardImageAPI(serverID, card, imageChange)
+            }
         }
     }
 
