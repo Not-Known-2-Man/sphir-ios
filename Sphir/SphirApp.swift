@@ -15,6 +15,7 @@ struct SphirApp: App {
     @StateObject private var router = NavigationRouter()
     @StateObject private var session: AuthSession
     @Environment(\.scenePhase) private var scenePhase
+    private let reconnectMonitor: ReconnectMonitor
 
     init() {
         let store = AppStore()
@@ -24,6 +25,7 @@ struct SphirApp: App {
         )
         _appStore = StateObject(wrappedValue: store)
         _session = StateObject(wrappedValue: auth)
+        reconnectMonitor = ReconnectMonitor { Task { await store.syncFromAPI() } }
     }
 
     var body: some Scene {

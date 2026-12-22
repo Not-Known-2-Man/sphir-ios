@@ -24,6 +24,11 @@ struct ScreenshotCardView: View {
     @State private var showAILabel = false
     /// Identifies the latest screenshot, so a late AI answer for an older one is ignored.
     @State private var aiRequestID = UUID()
+    /// What OCR wrote, so a card saved before the AI answered is completed later.
+    @State private var draft: PendingPhoto?
+    /// Waiting for the user to answer the AI question.
+    @State private var pendingAI: AIRequest?
+    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
     @State private var noTextFound = false
     @State private var showPicker = false
     @State private var showSuccess = false
@@ -32,6 +37,8 @@ struct ScreenshotCardView: View {
     @State private var contentKind: ContentKind?
     /// True once the user touches the kind picker, so the AI answer no longer changes it.
     @State private var userPickedKind = false
+    /// Same for the collection picker.
+    @State private var userPickedCollection = false
 
     private var selectedCollection: Collection? {
         appStore.collections.first { $0.id == selectedCollectionID }
@@ -59,25 +66,19 @@ struct ScreenshotCardView: View {
                             if isProcessing {
                                 extracting
                             } else if image != nil {
-                                if noTextFound {
+                                if noTextFound, !isAILoading, !showAILabel {
                                     Text("No text found in this image. You can still add a title and save it.")
                                         .font(SphirFont.body(12))
                                         .foregroundColor(SphirColor.mutedText)
                                 }
-                                if isAILoading {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                            .tint(SphirColor.taupe)
-                                        Text("Sphir AI is reading...")
-                                            .font(SphirFont.body(12, weight: .medium))
-                                            .foregroundColor(SphirColor.mutedText)
+                                if let pendingAI {
+                                    PhotoAIConsentCard { allowed in
+                                        photoAIAllowed = allowed
+                                        self.pendingAI = nil
+                                        Task { await enrichWithAI(pendingAI) }
                                     }
-                                } else if showAILabel {
-                                    Label("Filled by AI · edit anything", systemImage: "sparkles")
-                                        .font(SphirFont.body(11, weight: .medium))
-                                        .foregroundColor(SphirColor.mutedText)
                                 }
+                                PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
                                 formField(label: "Title") {
                                     TextField("Card title", text: $title)
                                         .textFieldStyle(.plain)
@@ -168,6 +169,7 @@ struct ScreenshotCardView: View {
         isCropping = false
         isProcessing = true
         showAILabel = false
+        pendingAI = nil
         let requestID = UUID()
         aiRequestID = requestID
         Task {
@@ -175,50 +177,64 @@ struct ScreenshotCardView: View {
             let ocrTitle = firstLine(of: text)
             content = text
             title = ocrTitle
+            draft = PendingPhoto(title: ocrTitle, content: text, details: "", textRead: true)
             noTextFound = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             isProcessing = false
 
-            // UITEST runs on mock data: no AI call (S7).
-            guard !noTextFound, !ProcessInfo.processInfo.arguments.contains("UITEST") else { return }
-            await enrichWithAI(ocrText: text, ocrTitle: ocrTitle, requestID: requestID)
+            // Mock and signed-out sessions have no credentials: no AI call.
+            guard aiRequestID == requestID, KeychainService.hasCredentials else { return }
+            let request = AIRequest(id: requestID, ocrText: text, ocrTitle: ocrTitle)
+            if photoAIAllowed == nil {
+                pendingAI = request
+            } else {
+                await enrichWithAI(request)
+            }
         }
     }
 
-    private func enrichWithAI(ocrText: String, ocrTitle: String, requestID: UUID) async {
+    private struct AIRequest {
+        let id: UUID
+        let ocrText: String
+        let ocrTitle: String
+    }
+
+    private func enrichWithAI(_ request: AIRequest) async {
         isAILoading = true
-        defer { if aiRequestID == requestID { isAILoading = false } }
-        do {
-            let response = try await NetworkService.shared.cardFromText(text: ocrText)
-            // Another screenshot was picked meanwhile: this answer is stale.
-            guard aiRequestID == requestID else { return }
-            let merged = ScreenshotAI.merge(
-                currentTitle: title,
-                currentContent: content,
-                ocrTitle: ocrTitle,
-                ocrContent: ocrText,
-                currentCollectionID: selectedCollectionID,
-                currentContentKind: contentKind,
-                userPickedKind: userPickedKind,
-                response: response,
-                collections: appStore.collections
-            )
-            title = merged.title
-            content = merged.content
-            selectedCollectionID = merged.selectedCollectionID
-            contentKind = merged.contentKind
-            showAILabel = merged.showAILabel
-        } catch {
-            // Keep OCR result silently when the AI call fails.
-        }
+        defer { if aiRequestID == request.id { isAILoading = false } }
+        let response = await PhotoAI.answer(
+            imageData: imageData, ocrText: request.ocrText, photosAllowed: photoAIAllowed == true
+        )
+        // No answer keeps the OCR result; another screenshot picked meanwhile makes it stale.
+        guard let response, aiRequestID == request.id else { return }
+        let merged = ScreenshotAI.merge(
+            currentTitle: title,
+            currentContent: content,
+            ocrTitle: request.ocrTitle,
+            ocrContent: request.ocrText,
+            currentCollectionID: selectedCollectionID,
+            currentContentKind: contentKind,
+            userPickedKind: userPickedKind,
+            userPickedCollection: userPickedCollection,
+            response: response,
+            collections: appStore.collections
+        )
+        title = merged.title
+        content = merged.content
+        selectedCollectionID = merged.selectedCollectionID
+        contentKind = merged.contentKind
+        showAILabel = merged.showAILabel
     }
 
     private func save() {
+        draft?.kindPicked = userPickedKind
+        aiRequestID = UUID()   // an answer still on its way is no longer needed
         appStore.addScreenshotCard(
             title: title,
             content: content,
             imageData: imageData,
             collectionID: selectedCollectionID,
-            contentKind: contentKind
+            contentKind: contentKind,
+            pending: showAILabel || photoAIAllowed == false ? nil : draft
         )
         showSuccess = true
     }
@@ -394,6 +410,7 @@ struct ScreenshotCardView: View {
                 ForEach(appStore.collections) { collection in
                     Button {
                         selectedCollectionID = collection.id
+                        userPickedCollection = true
                     } label: {
                         if collection.id == selectedCollectionID {
                             Label(collection.name, systemImage: "checkmark")

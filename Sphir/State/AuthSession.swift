@@ -175,6 +175,10 @@ final class AuthSession: ObservableObject {
         if let recorded = defaults.string(forKey: ownerKey), recorded != owner {
             wipeLocalData()
         }
+        // The share extension can end a session without clearSession running.
+        if defaults.string(forKey: ownerKey) != owner {
+            defaults.removeObject(forKey: PhotoAI.allowedKey)
+        }
         // Owner before token: a crash in between leaves a logged-out device
         // whose data is already tied to the account that signed in.
         defaults.set(owner, forKey: ownerKey)
@@ -323,6 +327,8 @@ final class AuthSession: ObservableObject {
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
         defaults.removeObject(forKey: usernameKey)
+        // The next account on this iPhone answers the photo AI question itself.
+        defaults.removeObject(forKey: PhotoAI.allowedKey)
     }
 
     private func cacheProfile() {

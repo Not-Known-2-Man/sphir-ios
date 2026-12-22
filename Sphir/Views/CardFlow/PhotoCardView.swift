@@ -3,8 +3,8 @@
 //  Sphir
 //
 //  Photos / Camera flow: pick a photo (or capture one), read its EXIF
-//  metadata (date, location, camera), auto-fill an editable card, and save
-//  it (image + metadata) to a collection.
+//  metadata (date, location, camera) and its text, auto-fill an editable card
+//  (with AI when possible), and save it to a collection.
 //
 
 import SwiftUI
@@ -24,6 +24,18 @@ struct PhotoCardView: View {
     @State private var selectedCollectionID: UUID?
     @State private var contentKind: ContentKind?
     @State private var didStart = false
+    /// True once the user touches the kind picker, so the AI answer no longer changes it.
+    @State private var userPickedKind = false
+    /// Same for the collection picker.
+    @State private var userPickedCollection = false
+    @State private var isAILoading = false
+    /// What the app wrote by itself, so a card saved early is completed later.
+    @State private var draft: PendingPhoto?
+    @State private var recognition: Task<Void, Never>?
+    @State private var showAILabel = false
+    /// Waiting for the user to answer the AI question.
+    @State private var pendingAI: AIRequest?
+    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
 
     private var isCamera: Bool { flow.selectedSource == .camera }
 
@@ -52,6 +64,14 @@ struct PhotoCardView: View {
                         if cameraUnavailable {
                             unavailableNotice
                         } else if image != nil {
+                            if let pendingAI {
+                                PhotoAIConsentCard { allowed in
+                                    photoAIAllowed = allowed
+                                    self.pendingAI = nil
+                                    recognition = Task { await enrichWithAI(pendingAI) }
+                                }
+                            }
+                            PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
                             formField(label: "Title") {
                                 TextField("Card title", text: $title)
                                     .textFieldStyle(.plain)
@@ -61,7 +81,10 @@ struct PhotoCardView: View {
                                     .textFieldStyle(.plain)
                                     .lineLimit(3...10)
                             }
-                            ContentKindPicker(kind: $contentKind)
+                            ContentKindPicker(kind: Binding(
+                                get: { contentKind },
+                                set: { contentKind = $0; userPickedKind = true }
+                            ))
 
                             collectionPicker
                         }
@@ -136,32 +159,96 @@ struct PhotoCardView: View {
         }
         image = picked
         imageData = downscaledJPEG(picked)
-        fill(with: ExifService.metadata(from: data))
+        fill(from: picked, metadata: ExifService.metadata(from: data))
     }
 
     private func handleCapture(_ picked: UIImage, _ info: [UIImagePickerController.InfoKey: Any]) {
         showCamera = false
         image = picked
         imageData = downscaledJPEG(picked)
-        fill(with: ExifService.metadata(fromPickerInfo: info))
+        fill(from: picked, metadata: ExifService.metadata(fromPickerInfo: info))
     }
 
-    private func fill(with metadata: PhotoMetadata) {
-        content = metadata.summaryLines.joined(separator: "\n")
+    private func fill(from picked: UIImage, metadata: PhotoMetadata) {
+        let details = metadata.summaryLines.joined(separator: "\n")
+        content = details
         if let date = metadata.dateTaken {
             title = "Photo — \(Self.titleDateFormatter.string(from: date))"
         } else {
             title = "Photo"
         }
+        let defaultTitle = title
+        draft = PendingPhoto(title: defaultTitle, content: details, details: details, textRead: false)
+        recognition = Task { await recognize(picked, defaultTitle: defaultTitle, details: details) }
     }
 
+    private struct AIRequest {
+        let ocrText: String
+        let details: String
+        /// What the form held before the AI: a field the user changed since is not overwritten.
+        let draftTitle: String
+        let draftContent: String
+    }
+
+    /// On-device text first (it also works offline), then the AI.
+    private func recognize(_ picked: UIImage, defaultTitle: String, details: String) async {
+        let text = await OCRService.recognizeText(in: picked)
+        guard !Task.isCancelled else { return }
+        let draft = PhotoAI.photoDraft(ocrText: text, defaultTitle: defaultTitle, metadata: details)
+        self.draft = PendingPhoto(title: draft.title, content: draft.content, details: details, textRead: true)
+        if title == defaultTitle { title = draft.title }
+        if content == details { content = draft.content }
+
+        // Mock and signed-out sessions have no credentials: no AI call.
+        guard KeychainService.hasCredentials else { return }
+        let request = AIRequest(ocrText: text, details: details, draftTitle: draft.title, draftContent: draft.content)
+        if photoAIAllowed == nil {
+            pendingAI = request
+        } else {
+            await enrichWithAI(request)
+        }
+    }
+
+    private func enrichWithAI(_ request: AIRequest) async {
+        isAILoading = true
+        defer { isAILoading = false }
+        guard var response = await PhotoAI.answer(
+            imageData: imageData, ocrText: request.ocrText, photosAllowed: photoAIAllowed == true
+        ) else { return }
+        if !response.description.isEmpty {
+            response.description = PhotoAI.joined(response.description, request.details)
+        }
+        let merged = ScreenshotAI.merge(
+            currentTitle: title,
+            currentContent: content,
+            ocrTitle: request.draftTitle,
+            ocrContent: request.draftContent,
+            currentCollectionID: selectedCollectionID,
+            currentContentKind: contentKind,
+            userPickedKind: userPickedKind,
+            userPickedCollection: userPickedCollection,
+            response: response,
+            collections: appStore.collections
+        )
+        title = merged.title
+        content = merged.content
+        selectedCollectionID = merged.selectedCollectionID
+        contentKind = merged.contentKind
+        showAILabel = merged.showAILabel
+    }
+
+    /// Never makes the user wait: whatever is unfinished continues after saving.
     private func save() {
+        recognition?.cancel()
+        draft?.kindPicked = userPickedKind
+        let unfinished = draft.flatMap { !showAILabel && (photoAIAllowed != false || !$0.textRead) ? $0 : nil }
         appStore.addPhotoCard(
             title: title,
             content: content,
             imageData: imageData,
             collectionID: selectedCollectionID,
-            contentKind: contentKind
+            contentKind: contentKind,
+            pending: unfinished
         )
         showSuccess = true
     }
@@ -296,6 +383,7 @@ struct PhotoCardView: View {
                 ForEach(appStore.collections) { collection in
                     Button {
                         selectedCollectionID = collection.id
+                        userPickedCollection = true
                     } label: {
                         if collection.id == selectedCollectionID {
                             Label(collection.name, systemImage: "checkmark")

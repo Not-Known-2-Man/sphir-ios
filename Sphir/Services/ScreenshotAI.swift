@@ -82,6 +82,7 @@ enum ScreenshotAI {
         currentCollectionID: UUID?,
         currentContentKind: ContentKind? = nil,
         userPickedKind: Bool = false,
+        userPickedCollection: Bool = false,
         response: ScreenshotAIResponse,
         collections: [Collection]
     ) -> MergeResult {
@@ -112,7 +113,8 @@ enum ScreenshotAI {
         }
 
         let nextCollectionID: UUID?
-        if let suggestedID = response.suggestedCollectionID,
+        if !userPickedCollection,
+           let suggestedID = response.suggestedCollectionID,
            !suggestedID.isEmpty,
            let matched = collections.first(where: { $0.serverID == suggestedID }) {
             nextCollectionID = matched.id
