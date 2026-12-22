@@ -2439,6 +2439,108 @@
         }
       }
     },
+    "Let AI recognize your photos?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let AI recognize your photos?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Permitir que la IA reconozca tus fotos?"
+          }
+        }
+      }
+    },
+    "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. You can change this in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. You can change this in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir envía la foto a Claude, una IA de Anthropic, para completar la tarjeta. Si eliges solo texto, se envía únicamente el texto encontrado en la foto. Puedes cambiarlo en Ajustes."
+          }
+        }
+      }
+    },
+    "Text only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo texto"
+          }
+        }
+      }
+    },
+    "Allow photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir fotos"
+          }
+        }
+      }
+    },
+    "Recognize photos with AI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognize photos with AI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconocer fotos con IA"
+          }
+        }
+      }
+    },
+    "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activado: tus fotos se envían a Claude, de Anthropic, para completar la tarjeta. Desactivado: solo se envía el texto encontrado en ellas."
+          }
+        }
+      }
+    },
     "Personal workspace": {
       "extractionState": "manual",
       "localizations": {

@@ -323,6 +323,8 @@ final class AuthSession: ObservableObject {
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
         defaults.removeObject(forKey: usernameKey)
+        // The next account on this iPhone answers the photo AI question itself.
+        defaults.removeObject(forKey: PhotoAI.allowedKey)
     }
 
     private func cacheProfile() {

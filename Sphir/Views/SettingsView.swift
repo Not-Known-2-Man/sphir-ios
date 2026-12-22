@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var showingDeleteAccountSheet = false
     @State private var showingSignOutConfirmation = false
     @State private var showingSetUsernameSheet = false
+    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
 
     private var unsyncedCount: Int { session.isMockSession ? 0 : store.unsyncedItemCount }
 
@@ -33,6 +34,7 @@ struct SettingsView: View {
                         profileCard
                         if !session.isGuest {
                             socialSection
+                            photoAISection
                         }
                         syncStatusCard
                         aboutSection
@@ -191,6 +193,26 @@ struct SettingsView: View {
         }
         .padding(16)
         .contentShape(Rectangle())
+    }
+
+    // MARK: - Photo AI
+
+    private var photoAISection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(get: { photoAIAllowed == true }, set: { photoAIAllowed = $0 })) {
+                Label("Recognize photos with AI", systemImage: "sparkles")
+                    .font(SphirFont.body(15, weight: .semibold))
+                    .foregroundColor(SphirColor.textPrimary)
+            }
+            .tint(SphirColor.taupe)
+            .accessibilityIdentifier("photoAIToggle")
+            Text("On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent.")
+                .font(SphirFont.body(12))
+                .foregroundColor(SphirColor.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .background(card)
     }
 
     // MARK: - Sync status

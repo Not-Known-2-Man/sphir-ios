@@ -8,8 +8,9 @@ and the Sphir website do and do not do with your information.
 ## The short version
 You need a Sphir account to sync your cards between the iPhone app and the
 website. We store your account details and the cards you save so you can see
-them everywhere you sign in. We do not sell or share your data, and there is
-no advertising or tracking.
+them everywhere you sign in. We do not sell your data, and there is no
+advertising or tracking. An AI service helps fill in your cards; see "AI
+features" below.
 
 ## What we collect
 - **Account details:** your email address, your name, and your password. The
@@ -46,10 +47,23 @@ screenshots you add to cards. The iPhone app also keeps a copy on your device.
 The iPhone app uploads only the images you add to a card while you are signed
 in. It never uploads the rest of your photo library.
 
+## AI features
+Sphir uses Claude, an AI service by Anthropic, to suggest a title, description,
+type and collection for your cards. To do that, Sphir sends Anthropic:
+- **Links:** the page's address and text, and the names of your collections.
+- **Photos and screenshots (iPhone app):** the image, only if you allow it. The
+  app asks the first time, and you can change your answer in Settings. If you do
+  not allow it, only the text found in the image is sent.
+- **Screenshots on the website:** the text found in the image, not the image.
+
+The names of your collections are also sent with photos and text, so the AI can
+suggest one. Your name, email address and password are not sent.
+
 ## Data sharing
-We do not sell, rent, or share your data with anyone. There is no third-party
-analytics, advertising, or tracking in Sphir. Our hosting provider stores the
-data on our behalf.
+We do not sell or rent your data. We share it only with the services that make
+Sphir work: our hosting provider, which stores the data on our behalf, and
+Anthropic, as described above. There is no third-party analytics, advertising,
+or tracking in Sphir.
 
 ## Deleting your data
 You can delete cards and collections at any time in the app or on the website.
