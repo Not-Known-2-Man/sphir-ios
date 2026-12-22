@@ -45,6 +45,9 @@ final class AppStore: ObservableObject {
     typealias CardImageUpdater = (_ serverID: String, _ card: Card, _ imageChange: CardImageChange) async throws -> Void
     private let updateCardAPI: CardUpdater
     private let updateCardImageAPI: CardImageUpdater
+    /// Uploads a JPEG and returns the URL to store as the card's image.
+    typealias ImageUploader = (_ jpeg: Data) async throws -> String
+    private let uploadImage: ImageUploader
     private let deleteCardAPI: RemoteDeleter
     private let deleteFolderAPI: RemoteDeleter
     typealias ClipFetcher = () async throws -> [BusinessDTO]
@@ -89,8 +92,10 @@ final class AppStore: ObservableObject {
         orphanDeleteRetryDelay: Duration = .seconds(2),
         fetchClips: @escaping ClipFetcher = { try await CardAPIService.fetchClips() },
         setFoldersAPI: @escaping FolderSetter = { try await CardAPIService.setFolders(serverID: $0, folderIDs: $1) },
-        createClipAPI: @escaping ClipCreator = { try await CardAPIService.createCard($0) }
+        createClipAPI: @escaping ClipCreator = { try await CardAPIService.createCard($0) },
+        uploadImage: @escaping ImageUploader = { try await CardAPIService.uploadImage($0) }
     ) {
+        self.uploadImage = uploadImage
         self.fetchClips = fetchClips
         self.setFoldersAPI = setFoldersAPI
         self.createClipAPI = createClipAPI
@@ -554,12 +559,14 @@ final class AppStore: ObservableObject {
             guard !inFlightCardUploads.contains(id), let object = cdCard(id: id) else { continue }
             let status = object.value(forKey: "syncStatus") as? String
             guard status == SyncStatus.offline.rawValue || (object.value(forKey: "serverID") as? String) == nil else { continue }
-            let card = card(from: object)
-            let folderServerID = card.collectionID
-                .flatMap { cdCollection(id: $0)?.value(forKey: "serverID") as? String }
             inFlightCardUploads.insert(id)
             defer { inFlightCardUploads.remove(id) }
             do {
+                try await uploadPhotoIfNeeded(cardID: id)
+                guard let object = cdCard(id: id) else { continue }
+                let card = card(from: object)
+                let folderServerID = card.collectionID
+                    .flatMap { cdCollection(id: $0)?.value(forKey: "serverID") as? String }
                 let remote = try await createCard(card, folderServerID)
                 if let remoteServerID = remote.serverID, let object = cdCard(id: id) {
                     object.setValue(remoteServerID, forKey: "serverID")
@@ -596,6 +603,12 @@ final class AppStore: ObservableObject {
         // changes made meanwhile are what gets sent.
         Task {
             defer { inFlightCardUploads.remove(card.id) }
+            do {
+                try await uploadPhotoIfNeeded(cardID: card.id)
+            } catch {
+                setSyncStatus(.offline, for: card.id)
+                return
+            }
             while true {
                 guard let object = cdCard(id: card.id) else { return }
                 let current = self.card(from: object)
@@ -623,6 +636,30 @@ final class AppStore: ObservableObject {
                 return
             }
         }
+    }
+
+    /// Uploads the picture of a photo or screenshot card that has no image URL yet and
+    /// stores the URL on the card, so a retry never uploads it twice. Throws when the
+    /// upload should be retried later; an image the server refuses is skipped, so the
+    /// card itself still gets created.
+    private func uploadPhotoIfNeeded(cardID: UUID) async throws {
+        guard let object = cdCard(id: cardID) else { return }
+        let card = card(from: object)
+        guard card.sourceApp == .photos || card.sourceApp == .screenshot,
+              (card.imageURL ?? "").isEmpty,
+              let imageData = card.imageData,
+              let jpeg = ImageCompression.jpegForUpload(imageData) else { return }
+        let url: String
+        do {
+            url = try await uploadImage(jpeg)
+        } catch NetworkError.server(let status, _) where (400..<500).contains(status) && ![408, 429].contains(status) {
+            return
+        }
+        // Deleted, or its image changed, while uploading: leave it as it is now.
+        guard let object = cdCard(id: cardID), object.value(forKey: "imageData") as? Data == imageData else { return }
+        object.setValue(url, forKey: "imageURL")
+        save()
+        reload()
     }
 
     private func setSyncStatus(_ status: SyncStatus, for id: UUID) {

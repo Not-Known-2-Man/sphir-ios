@@ -16,19 +16,17 @@ no advertising or tracking.
   password is stored only as a one-way hash; we never store it in plain text.
 - **Your content:** the collections and cards you save (titles, descriptions,
   links, tags, prices, and cover image links).
-- **Images you upload on the website:** when you add an image or screenshot to
-  a card on the Sphir website, that image is stored on Sphir's servers so the
-  card can show it.
+- **Images you add to cards:** when you add a photo, image or screenshot to a
+  card in the iPhone app or on the Sphir website, that image is stored on
+  Sphir's servers so the card can show it wherever you sign in.
 
 We do not collect analytics, usage data, or advertising identifiers, and we do
 not track you across apps or websites.
 
 ## Where your content is stored
 Your account and cards are stored on Sphir's servers (hosted on Render) so they
-sync between the app and the website. Photos and screenshots you add in the
-**iPhone app** stay **on your device**: the app saves them locally and does not
-upload them. Images you upload on the **website** are stored on Sphir's
-servers, as described above.
+sync between the app and the website. This includes the photos, images and
+screenshots you add to cards. The iPhone app also keeps a copy on your device.
 
 ## Network use
 - **Sync:** the app and the website talk to the Sphir server over HTTPS to sign
@@ -39,12 +37,14 @@ servers, as described above.
 
 ## Camera and photos (iPhone app)
 - **Camera:** used only when you choose to take a photo for a card. Captured
-  images are saved on your device as part of that card.
+  images are saved on your device and uploaded to Sphir's servers as part of
+  that card.
 - **Photos:** you select images through Apple's system photo picker, which runs
   outside the app; Sphir only receives the specific image you choose. Text
   recognition on screenshots and photos happens **on your device**.
 
-The iPhone app does not upload your camera or photo content.
+The iPhone app uploads only the images you add to a card while you are signed
+in. It never uploads the rest of your photo library.
 
 ## Data sharing
 We do not sell, rent, or share your data with anyone. There is no third-party

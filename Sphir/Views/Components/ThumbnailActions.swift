@@ -18,7 +18,7 @@ enum ShareContent {
 
     /// A card with a link shares the link; otherwise its title and description.
     static func item(for card: Card) -> Item {
-        if let url = CardDetailView.firstWebURL(in: [card.content, card.imageURL]) {
+        if let url = CardDetailView.sourceURL(for: card) {
             return .url(url)
         }
         return .text(joined([card.title, card.description], separator: "\n\n"))
@@ -28,7 +28,7 @@ enum ShareContent {
     static func text(for collection: Collection, cards: [Card]) -> String {
         let header = joined([collection.name, collection.description], separator: "\n")
         let lines = cards.map { card -> String in
-            if let url = CardDetailView.firstWebURL(in: [card.content, card.imageURL]) {
+            if let url = CardDetailView.sourceURL(for: card) {
                 return "• \(card.title): \(url.absoluteString)"
             }
             return "• \(card.title)"

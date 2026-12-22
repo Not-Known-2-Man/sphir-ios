@@ -2218,23 +2218,6 @@
         }
       }
     },
-    "Offline": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Offline"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin conexión"
-          }
-        }
-      }
-    },
     "Only you can see it. Unlock it to share it in a public collection.": {
       "extractionState": "manual",
       "localizations": {
@@ -2435,6 +2418,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pega un enlace y Sphir completará la tarjeta por ti."
+          }
+        }
+      }
+    },
+    "Pending upload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending upload"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendiente de subir"
           }
         }
       }

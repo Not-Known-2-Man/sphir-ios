@@ -144,11 +144,12 @@ extension SourceApp {
 }
 
 extension SyncStatus {
+    /// `.offline` means "not on the server yet": the upload can also fail with internet.
     var label: String {
         switch self {
         case .synced:  return String(localized: "Synced")
         case .syncing: return String(localized: "Syncing")
-        case .offline: return String(localized: "Offline")
+        case .offline: return String(localized: "Pending upload")
         }
     }
 
@@ -157,7 +158,7 @@ extension SyncStatus {
         switch self {
         case .synced:  return "checkmark.circle.fill"
         case .syncing: return "arrow.triangle.2.circlepath"
-        case .offline: return "wifi.slash"
+        case .offline: return "icloud.and.arrow.up"
         }
     }
 }

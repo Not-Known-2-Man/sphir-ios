@@ -1062,23 +1062,6 @@
         }
       }
     },
-    "Offline": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Offline"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin conexión"
-          }
-        }
-      }
-    },
     "Original Scribe": {
       "extractionState": "manual",
       "localizations": {
@@ -1092,6 +1075,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Texto propio"
+          }
+        }
+      }
+    },
+    "Pending upload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending upload"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendiente de subir"
           }
         }
       }
