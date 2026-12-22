@@ -144,4 +144,16 @@ struct PhotoCardUploadTests {
         #expect(backend.uploads == 0)
         #expect(backend.created.map(\.imageURL) == [nil])
     }
+
+    @Test func anUploadedPictureIsNeverShownAsTheCardsSource() {
+        let upload = "https://sphir-api.onrender.com/api/v1/images/7b247ffa-bf93-4b16-bdae-c4dff73110ac"
+        let photoCard = Card(title: "taken", content: "", sourceApp: .photos, imageURL: upload)
+        #expect(CardDetailView.sourceURL(for: photoCard) == nil)
+        #expect(CardDetailView.sourceRowText(for: photoCard) == nil)
+
+        let link = Card(title: "link", content: "https://a.test/post", imageURL: upload)
+        #expect(CardDetailView.sourceRowText(for: link) == "a.test")
+        let cover = Card(title: "cover", content: "", imageURL: "https://b.test/c.jpg")   // as before
+        #expect(CardDetailView.sourceRowText(for: cover) == "b.test")
+    }
 }

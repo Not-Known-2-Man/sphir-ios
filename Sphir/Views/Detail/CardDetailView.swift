@@ -43,7 +43,7 @@ struct CardDetailView: View {
     /// (There is no `metadata.sourceURL` on `Card`; the link lives in
     /// `content`, with `imageURL` as a secondary source.)
     private var webURL: URL? {
-        Self.firstWebURL(in: [card.content, card.imageURL])
+        Self.sourceURL(for: card)
     }
 
     var body: some View {
@@ -328,7 +328,7 @@ struct CardDetailView: View {
 
     /// "<site> · <domain>"; just the domain when the site is missing or the same host. Nil without a link.
     static func sourceRowText(for card: Card) -> String? {
-        guard let url = firstWebURL(in: [card.content, card.imageURL]),
+        guard let url = sourceURL(for: card),
               let domain = ClipDraft.host(of: url.absoluteString) else { return nil }
         let site = card.site.trimmingCharacters(in: .whitespacesAndNewlines)
         var bare = site.lowercased()
@@ -345,6 +345,13 @@ struct CardDetailView: View {
     /// Every collection the card is in (primary collection plus folder ids), in list order.
     static func collections(for card: Card, in all: [Collection]) -> [Collection] {
         all.filter { card.isIn(collectionID: $0.id, serverID: $0.serverID) }
+    }
+
+    /// The card's web source: its link, else its cover's address. A picture uploaded to
+    /// Sphir (POST /api/v1/images) is the card's own image, never a source.
+    static func sourceURL(for card: Card) -> URL? {
+        let isUpload = card.imageURL.flatMap(URL.init(string:))?.path.hasPrefix("/api/v1/images/") == true
+        return firstWebURL(in: [card.content, isUpload ? nil : card.imageURL])
     }
 
     /// Returns the first field that looks like a web URL, adding an https
@@ -402,14 +409,14 @@ struct CardDetailView: View {
 
     /// Determines if a card came from a web link.
     static func isLinkCard(_ card: Card) -> Bool {
-        card.sourceApp == .safari || firstWebURL(in: [card.content, card.imageURL]) != nil
+        card.sourceApp == .safari || sourceURL(for: card) != nil
     }
 
     /// Determines if a product card has a price and link to show BUY NOW!
     static func canBuyNow(_ card: Card) -> Bool {
         card.cardType == .product &&
         !card.price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        firstWebURL(in: [card.content, card.imageURL]) != nil
+        sourceURL(for: card) != nil
     }
 
     /// Footer: "Saved from Safari · <relative date>".
