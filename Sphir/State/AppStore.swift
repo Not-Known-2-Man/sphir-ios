@@ -73,6 +73,9 @@ final class AppStore: ObservableObject {
     private var photoCompletionRequested = false
     /// AI answers on their way to the server. An edit made meanwhile is sent after them.
     private var answerSaves: [UUID: AnswerSave] = [:]
+    /// The last edit waiting behind an answer, per card. Later edits wait for it, so
+    /// they reach the server in the order the user made them.
+    private var waitingEdits: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     /// When each card last reached the server, on a counter: a list requested before
     /// that is older than the card and must not overwrite or delete it.
     private var serverWriteCount = 0
@@ -429,21 +432,33 @@ final class AppStore: ObservableObject {
 
         guard hasCredentials(), let serverID = card.serverID else { return }
         let answerSave = answerSaves[card.id]
+        let previousEdit = waitingEdits[card.id]?.task
+        guard answerSave != nil || previousEdit != nil else {
+            Task { await sendEdit(serverID, card, imageChange) }
+            return
+        }
+
+        // The server keeps the last update it gets: the user's goes after the AI's.
+        let token = UUID()
         let generation = resetGeneration
-        Task {
+        let task = Task {
             var card = card
-            if let answerSave {
-                // The server keeps the last update it gets: the user's goes after the AI's.
-                if (try? await answerSave.task.value) != nil {
-                    card = Self.applying(answerSave.completed, over: answerSave.before, to: card)
-                }
-                guard generation == resetGeneration else { return }
+            if let answerSave, (try? await answerSave.task.value) != nil {
+                card = Self.applying(answerSave.completed, over: answerSave.before, to: card)
             }
-            if imageChange == .unchanged {
-                try? await updateCardAPI(serverID, card)
-            } else {
-                try? await updateCardImageAPI(serverID, card, imageChange)
-            }
+            await previousEdit?.value
+            guard generation == resetGeneration else { return }
+            await sendEdit(serverID, card, imageChange)
+            if waitingEdits[card.id]?.token == token { waitingEdits[card.id] = nil }
+        }
+        waitingEdits[card.id] = (token, task)
+    }
+
+    private func sendEdit(_ serverID: String, _ card: Card, _ imageChange: CardImageChange) async {
+        if imageChange == .unchanged {
+            try? await updateCardAPI(serverID, card)
+        } else {
+            try? await updateCardImageAPI(serverID, card, imageChange)
         }
     }
 
@@ -554,6 +569,7 @@ final class AppStore: ObservableObject {
         clips = []
         pendingPhotos.removeAll()
         lastServerWrite.removeAll()
+        waitingEdits.removeAll()
 
         for entity in ["CDCard", "CDCollection"] {
             let request = NSFetchRequest<NSManagedObject>(entityName: entity)

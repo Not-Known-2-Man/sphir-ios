@@ -201,6 +201,30 @@ struct PendingPhotoTests {
         #expect(saved(id)?.content == "A white console.\n\nCamera: iPhone")
     }
 
+    /// The third edit is made while the first one is being sent, after the answer was saved.
+    @Test(arguments: [false, true])
+    func editsMadeWhileTheAnswerIsBeingSavedKeepTheirOrder(answerFails: Bool) async {
+        func edit(_ title: String) {
+            guard var card = store.cards.first else { return }
+            card.title = title
+            store.updateCard(card)
+        }
+        fake.duringUpdate = { [fake] in
+            edit("Edit 1")
+            try? await Task.sleep(for: .milliseconds(20))
+            edit("Edit 2")
+            fake.duringUpdate = {
+                edit("Edit 3")
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if answerFails { throw NetworkError.server(status: 500, body: nil) }
+        }
+        let id = await saveOfflineThenSync()
+        #expect(await waitUntil { fake.updates.count == (answerFails ? 3 : 4) })
+        #expect(fake.updates.map(\.title) == (answerFails ? [] : ["Handheld console"]) + ["Edit 1", "Edit 2", "Edit 3"])
+        #expect(saved(id)?.title == "Edit 3")
+    }
+
     @Test func anEditIsStillSentWhenSavingTheAnswerFails() async {
         fake.duringUpdate = { [store] in
             guard var card = store.cards.first else { return }
