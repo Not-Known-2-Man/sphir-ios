@@ -537,28 +537,55 @@ final class SphirUITests: XCTestCase {
     }
 
     @MainActor
-    func testGroupsTabSwitching() throws {
+    func testSpacesInBottomBarSwitching() throws {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]
         app.launch()
         app.showCollectionsTab()
 
         XCTAssertTrue(app.staticTexts["Reading List"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["dashboardTab_groups"].exists, "Groups is no longer a dashboard tab.")
 
-        // Switch to Groups.
-        app.buttons["Groups"].tap()
+        // Spaces (formerly Groups) lives in the bottom bar.
+        app.tabBars.buttons["Spaces"].tap()
         XCTAssertTrue(
             app.staticTexts["Rockets"].waitForExistence(timeout: 5),
-            "Groups tab should show the mock Sphirs."
+            "Spaces should show the mock spaces."
         )
         XCTAssertTrue(app.staticTexts["All Things Canning"].exists)
 
-        // Switch back to Collections.
-        app.buttons["Collections"].tap()
+        // Back to Home: the dashboard keeps its Collections tab.
+        app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(
             app.staticTexts["Reading List"].waitForExistence(timeout: 5),
-            "Collections tab should return."
+            "Home should return to the dashboard."
         )
+    }
+
+    @MainActor
+    func testDashboardTabsAreMyClipsCardsCollections() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST"]
+        app.launch()
+
+        let clips = app.buttons["dashboardTab_clips"]
+        let cards = app.buttons["dashboardTab_cards"]
+        let collections = app.buttons["dashboardTab_collections"]
+        XCTAssertTrue(clips.waitForExistence(timeout: 5))
+        XCTAssertTrue(cards.exists)
+        XCTAssertTrue(collections.exists)
+        XCTAssertLessThan(clips.frame.minX, cards.frame.minX)
+        XCTAssertLessThan(cards.frame.minX, collections.frame.minX)
+    }
+
+    @MainActor
+    func testAddCardOffersGoToBrowser() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST"]
+        app.launch()
+
+        app.buttons["addCardButton"].tap()
+        XCTAssertTrue(app.buttons["addCardBrowserButton"].waitForExistence(timeout: 5))
     }
 
     @MainActor

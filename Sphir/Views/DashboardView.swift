@@ -2,18 +2,24 @@
 //  DashboardView.swift
 //  Sphir
 //
-//  Main Collections dashboard.
+//  Home dashboard: My clips, Cards, Collections.
 //
 
 import SwiftUI
 
 struct DashboardView: View {
 
-    /// Which top-level tab is active, in display order: My clips first (Alissa's mockup).
+    /// Which top-level tab is active, in display order (Alissa): My clips,
+    /// Cards, Collections. Spaces (formerly Groups) lives in the bottom bar.
     enum DashboardTab: String, CaseIterable {
         case clips = "My clips"
+        case cards = "Cards"
         case collections = "Collections"
-        case groups = "Groups"
+    }
+
+    /// The Cards tab: every saved card (never a clip), newest first.
+    static func cardsNewestFirst(_ cards: [Card]) -> [Card] {
+        cards.filter { !$0.isClip }.sorted { $0.createdAt > $1.createdAt }
     }
 
     /// The dashboard opens on My clips.
@@ -53,8 +59,8 @@ struct DashboardView: View {
                             case .collections:
                                 collectionsContent
                                     .transition(.move(edge: .leading).combined(with: .opacity))
-                            case .groups:
-                                groupsContent
+                            case .cards:
+                                cardsContent
                                     .transition(.move(edge: .trailing).combined(with: .opacity))
                             case .clips:
                                 MyClipsView()
@@ -137,22 +143,6 @@ struct DashboardView: View {
             Button("OK", role: .cancel) { appStore.errorMessage = nil }
         } message: {
             Text(appStore.errorMessage ?? "")
-        }
-    }
-
-    /// Groups have no backend yet: real accounts see an empty state; the
-    /// sample groups exist only for the mock UI-test experience.
-    @ViewBuilder
-    private var groupsContent: some View {
-        if ProcessInfo.processInfo.arguments.contains("UITEST") {
-            GroupsView(groups: SphirGroup.mockGroups)
-        } else {
-            EmptyStateView(
-                icon: "person.3",
-                title: "No groups yet",
-                message: "Groups you create or join will appear here."
-            )
-            .padding(.top, 40)
         }
     }
 
@@ -425,6 +415,41 @@ struct DashboardView: View {
                 .buttonStyle(.plain)
                 .collectionActions(collection)
             }
+        }
+    }
+
+    // MARK: - Cards tab
+
+    /// Saved cards, narrowed by the search text when there is one.
+    private var cardsTabCards: [Card] {
+        Self.cardsNewestFirst(isSearching ? textMatchedCards : appStore.cards)
+    }
+
+    private var cardsTabKinds: [ContentKind] { ContentKindFilter.kinds(in: cardsTabCards) }
+
+    @ViewBuilder
+    private var cardsContent: some View {
+        let cards = cardsTabCards
+        if cards.isEmpty {
+            EmptyStateView(
+                icon: isSearching ? "magnifyingglass" : "rectangle.stack",
+                title: isSearching ? "No results" : "No cards yet",
+                message: isSearching
+                    ? "No Sphirs or cards match \"\(trimmedQuery)\"."
+                    : "Save a clip to a collection and it shows up here."
+            )
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                ContentKindFilterBar(kinds: cardsTabKinds, selection: $kindFilter)
+                ForEach(ContentKindFilter.apply(cards, kind: kindFilter.flatMap { cardsTabKinds.contains($0) ? $0 : nil })) { card in
+                    NavigationLink(value: card) {
+                        CardRowView(card: card)
+                    }
+                    .buttonStyle(.plain)
+                    .cardActions(card, menuAlignment: .trailing)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

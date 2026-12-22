@@ -21,8 +21,9 @@ struct RootView: View {
                 AuthView()
             } else {
                 // Dashboard presents onboarding itself (as a cover) on first
-                // launch, so it stays rendered underneath.
-                DashboardView()
+                // launch, so it stays rendered underneath. The bottom bar holds
+                // Home (the dashboard) and Spaces.
+                MainTabView()
             }
         }
         .task {

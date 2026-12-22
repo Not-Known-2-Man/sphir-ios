@@ -3,8 +3,8 @@
 //  Sphir
 //
 //  The one-screen "+Card" (S5): a single field for any link (prefilled from
-//  the clipboard when it holds one), plus "Photo or screenshot" and "Write
-//  your own". A link goes to the same preview card and saved-card screen as
+//  the clipboard when it holds one), plus "Go to browser", "Photo or
+//  screenshot" and "Write your own". A link goes to the same preview card and saved-card screen as
 //  the share extension (ClipFlowView, shared from SphirShare).
 //
 
@@ -14,12 +14,19 @@ import UIKit
 struct AddCardView: View {
     @EnvironmentObject private var flow: CardFlowCoordinator
     @EnvironmentObject private var appStore: AppStore
+    @Environment(\.openURL) private var openURL
 
     @State private var linkText = ""
     @State private var showPhotoChoices = false
     @FocusState private var linkFocused: Bool
 
     private var link: String? { AddCardInput.link(from: linkText) }
+
+    /// Closes "+Card" and opens Safari; a page shared back lands in My clips.
+    private func goToBrowser() {
+        flow.dismissAll()
+        openURL(AddCardInput.browserURL)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,6 +56,13 @@ struct AddCardView: View {
                         .font(SphirFont.body(13))
                         .foregroundColor(SphirColor.mutedText)
                         .frame(maxWidth: .infinity)
+
+                    CardOptionRow(
+                        emoji: "🌐",
+                        title: "Go to browser",
+                        subtitle: "Browse, then tap Share → Sphir to clip it",
+                        identifier: "addCardBrowserButton"
+                    ) { goToBrowser() }
 
                     CardOptionRow(
                         emoji: "🖼️",

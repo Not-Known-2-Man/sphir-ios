@@ -2,7 +2,7 @@
 //  GroupsView.swift
 //  Sphir
 //
-//  Grid of "Sphirs" (groups) shown under the Groups tab.
+//  Grid of spaces (formerly groups) shown on the Spaces screen.
 //
 
 import SwiftUI
