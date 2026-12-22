@@ -23,6 +23,15 @@ struct PendingChangesTests {
         var created = 0
         var titlesReceived: [String] = []
         var deleteCalls = 0
+        var updateCalls = 0
+        /// Refusals of one endpoint only; `status` refuses everything.
+        var updateStatus: Int?
+        var deleteStatus: Int?
+        var folders: [String: String] = [:]
+        var folderDeleteStatus: Int?
+        var duringFolderList: (() async -> Void)?
+        /// Card ids a list misses once, like a page shift while reading several pages.
+        var skippedOnce: Set<String> = []
         /// Run once, while the next request of that kind is on its way.
         var duringUpdate: (() async -> Void)?
         var duringCreate: (() async -> Void)?
@@ -42,15 +51,34 @@ struct PendingChangesTests {
                 dto["og_image"] = row.image
                 return dto
             }
-            let answer = try JSONDecoder().decode([BusinessDTO].self, from: JSONSerialization.data(withJSONObject: json))
+            var answer = try JSONDecoder().decode([BusinessDTO].self, from: JSONSerialization.data(withJSONObject: json))
+            answer.removeAll { skippedOnce.contains($0.serverID ?? "") }
+            skippedOnce = []
             let hook = duringList
             duringList = nil
             await hook?()
             return answer
         }
 
-        func update(_ id: String, _ card: Card, _ change: CardImageChange) async throws {
+        func listFolders() async throws -> [Collection] {
             try connected()
+            let answer = folders.map { Collection(name: $1, cardCount: 0, serverID: $0) }
+            let hook = duringFolderList
+            duringFolderList = nil
+            await hook?()
+            return answer
+        }
+
+        func deleteFolder(_ id: String) throws {
+            try connected()
+            if let folderDeleteStatus { throw NetworkError.server(status: folderDeleteStatus, body: nil) }
+            guard folders.removeValue(forKey: id) != nil else { throw NetworkError.server(status: 404, body: nil) }
+        }
+
+        func update(_ id: String, _ card: Card, _ change: CardImageChange) async throws {
+            updateCalls += 1
+            try connected()
+            if let updateStatus { throw NetworkError.server(status: updateStatus, body: nil) }
             let hook = duringUpdate
             duringUpdate = nil
             await hook?()
@@ -79,6 +107,7 @@ struct PendingChangesTests {
         func delete(_ id: String) async throws {
             deleteCalls += 1
             try connected()
+            if let deleteStatus { throw NetworkError.server(status: deleteStatus, body: nil) }
             guard rows.removeValue(forKey: id) != nil else { throw NetworkError.server(status: 404, body: nil) }
             let hook = afterDelete
             afterDelete = nil
@@ -104,10 +133,12 @@ struct PendingChangesTests {
             seedIfEmpty: false,
             createCard: { card, _ in try await server.create(card) },
             hasCredentials: { true },
+            fetchFolders: { try await server.listFolders() },
             fetchCards: { try await server.list() },
             updateCardAPI: { try await server.update($0, $1, .unchanged) },
             updateCardImageAPI: { try await server.update($0, $1, $2) },
             deleteCardAPI: { try await server.delete($0) },
+            deleteFolderAPI: { try server.deleteFolder($0) },
             pendingChanges: PendingChangeQueue(defaults: defaults)
         )
     }
@@ -237,7 +268,144 @@ struct PendingChangesTests {
         #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
     }
 
+    // MARK: - Edits the server always rejects (S8)
+
+    @Test(arguments: [400, 422])
+    func aRejectedEditIsKeptAndReportedButNotRepeated(status: Int) async throws {
+        _ = try await syncedCard()
+        server.updateStatus = status
+        edit(store) { $0.title = "Mine" }
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(store.errorMessage?.contains("Mine") == true)
+        store.errorMessage = nil
+        for _ in 0..<3 { await store.syncCards() }
+        #expect(server.updateCalls == 1)
+        #expect(store.errorMessage == nil, "reported once")
+        #expect(store.cards.map(\.title) == ["Mine"])
+        #expect(store.unsyncedItemCount == 1)
+
+        // Editing it again, or opening the app again, tries again.
+        server.updateStatus = nil
+        let reopened = relaunch()
+        await reopened.syncCards()
+        #expect(server.rows["C1"]?.title == "Mine")
+    }
+
+    @Test func editingARejectedCardAgainSendsIt() async throws {
+        _ = try await syncedCard()
+        server.updateStatus = 400
+        edit(store) { $0.title = "Bad" }
+        #expect(await waitUntil { store.errorMessage != nil })
+        server.updateStatus = nil
+        edit(store) { $0.title = "Good" }
+        #expect(await waitUntil { server.rows["C1"]?.title == "Good" })
+        await store.syncCards()
+        #expect(store.cards.map(\.title) == ["Good"])
+    }
+
+    // MARK: - A list that misses a card (S10)
+
+    @Test func aCardMissedByAListOfSeveralPagesKeepsItsRowAndEdit() async throws {
+        for n in 1...101 { server.rows["C\(n)"] = .init(title: "Card \(n)") }
+        await store.syncCards()
+        let card = try #require(store.cards.first { $0.serverID == "C50" })
+        server.updateStatus = 500
+        var mine = card
+        mine.title = "Mine"
+        store.updateCard(mine)
+        await settle()
+        server.updateStatus = nil
+        server.skippedOnce = ["C50"]
+        await store.syncCards()
+        #expect(store.cards.count == 101)
+        #expect(store.cards.contains { $0.id == card.id && $0.title == "Mine" })
+        #expect(server.rows["C50"]?.title == "Mine")
+    }
+
+    // MARK: - Collection deletes (S9)
+
+    private func syncedCollection() async throws -> Collection {
+        server.folders["F1"] = "Trip"
+        await store.syncCollections()
+        return try #require(store.collections.first)
+    }
+
+    @Test func anOfflineCollectionDeleteSurvivesClosingTheAppAndIsSentLater() async throws {
+        let collection = try await syncedCollection()
+        server.online = false
+        store.deleteCollection(id: collection.id)
+        await settle()
+        let reopened = relaunch()
+        server.online = true
+        await reopened.syncCollections()
+        #expect(reopened.collections.isEmpty)
+        #expect(server.folders.isEmpty)
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+    }
+
+    @Test func aRefusedCollectionDeleteStaysHiddenUntilItWorks() async throws {
+        let collection = try await syncedCollection()
+        server.folderDeleteStatus = 500
+        store.deleteCollection(id: collection.id)
+        await settle()
+        await store.syncCollections()
+        #expect(store.collections.isEmpty)
+        #expect(server.folders.count == 1)
+        server.folderDeleteStatus = nil
+        await store.syncCollections()
+        #expect(server.folders.isEmpty)
+    }
+
+    @Test func theDefaultCollectionRefusedByTheServerComesBack() async throws {
+        let collection = try await syncedCollection()
+        server.online = false
+        store.deleteCollection(id: collection.id)
+        await settle()
+        server.online = true
+        server.folderDeleteStatus = 409
+        await store.syncCollections()
+        #expect(store.collections.map(\.name) == ["Trip"])
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+    }
+
+    @Test func aListRequestedBeforeACollectionDeleteDoesNotBringItBack() async throws {
+        let collection = try await syncedCollection()
+        server.duringFolderList = { [self] in
+            store.deleteCollection(id: collection.id)
+            _ = await waitUntil { server.folders.isEmpty }
+            await settle()
+        }
+        await store.syncCollections()
+        #expect(store.collections.isEmpty)
+    }
+
+    /// Card and folder ids come from different tables, so they can be equal.
+    @Test func deletingACollectionDoesNotHideTheCardWithTheSameID() async throws {
+        server.rows["7"] = .init(title: "Card")
+        server.folders["7"] = "Trip"
+        await store.syncCollections()
+        await store.syncCards()
+        server.folderDeleteStatus = 500
+        store.deleteCollection(id: try #require(store.collections.first).id)
+        await settle()
+        await store.syncCards()
+        #expect(store.cards.count == 1)
+        #expect(server.rows.count == 1)
+    }
+
     // MARK: - Deletes (S2)
+
+    @Test func aDeleteStillRefusedKeepsTheCardHiddenFromTheList() async throws {
+        let card = try await syncedCard()
+        server.deleteStatus = 500
+        store.deleteCard(id: card.id)
+        await settle()
+        await store.syncCards()
+        #expect(store.cards.isEmpty)
+        server.deleteStatus = nil
+        await store.syncCards()
+        #expect(server.rows.isEmpty)
+    }
 
     @Test func anOfflineDeleteSurvivesClosingTheAppAndIsSentLater() async throws {
         let card = try await syncedCard()

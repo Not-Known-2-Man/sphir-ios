@@ -1011,6 +1011,23 @@
         }
       }
     },
+    "Couldn't save your changes to “%@”. Edit the card and save it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save your changes to “%@”. Edit the card and save it again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron guardar tus cambios en “%@”. Edita la tarjeta y guárdala de nuevo."
+          }
+        }
+      }
+    },
     "Couldn't save your changes. Please try again.": {
       "extractionState": "manual",
       "localizations": {

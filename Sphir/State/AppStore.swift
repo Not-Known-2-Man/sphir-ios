@@ -76,12 +76,17 @@ final class AppStore: ObservableObject {
     /// Cards with an edit on its way, so the edits of a card never overtake each other.
     private var sendingEdits: Set<UUID> = []
     private var sendingDeletes: Set<String> = []
+    private var sendingFolderDeletes: Set<String> = []
+    /// Edits the server rejected for what they say. Not sent again until the user edits the
+    /// card or opens the app again.
+    private var rejectedEdits: Set<UUID> = []
     /// When each card last reached the server, on a counter: a list requested before
     /// that is older than the card and must not overwrite or delete it.
     private var serverWriteCount = 0
     private var lastServerWrite: [UUID: Int] = [:]
     /// The same for deleted cards, by server id: an older list must not bring them back.
     private var lastServerDelete: [String: Int] = [:]
+    private var lastServerFolderDelete: [String: Int] = [:]
     /// Bumped by resetLocalData(); a sync that started before a reset drops its API response.
     private var resetGeneration = 0
 
@@ -369,8 +374,7 @@ final class AppStore: ObservableObject {
         if entry.kindPicked != true { completed.contentKind = current.contentKind ?? response.contentKind }
         storeAndQueueEdit(completed)
         pendingPhotos[id] = nil
-        await sendEdit(id)
-        return true
+        return await sendEdit(id)
     }
 
     private func markServerWrite(_ id: UUID) {
@@ -413,6 +417,7 @@ final class AppStore: ObservableObject {
         let fields = Self.changedFields(from: original ?? stored, to: card, imageChange: imageChange)
         if !fields.isEmpty, serverID != nil || inFlightCardUploads.contains(card.id) {
             pendingChanges.addEdit(card.id, serverID: serverID, fields: fields)
+            rejectedEdits.remove(card.id)
         }
         var card = card
         if !fields.contains("title") { card.title = stored.title }
@@ -442,7 +447,7 @@ final class AppStore: ObservableObject {
     /// queued for the next sync. False when there is no connection.
     @discardableResult
     private func sendEdit(_ id: UUID) async -> Bool {
-        guard sendingEdits.insert(id).inserted else { return true }
+        guard !rejectedEdits.contains(id), sendingEdits.insert(id).inserted else { return true }
         defer { sendingEdits.remove(id) }
         while hasCredentials(), let edit = pendingChanges.edits[id] {
             guard let card = cdCard(id: id).map(card(from:)) else {
@@ -462,6 +467,10 @@ final class AppStore: ObservableObject {
             } catch {
                 // Edited again meanwhile: try once more with the new values.
                 guard let latest = pendingChanges.edits[id], latest.revision != edit.revision else {
+                    if pendingChanges.edits[id] != nil, Self.isRejection(error) {
+                        rejectedEdits.insert(id)
+                        errorMessage = String(localized: "Couldn't save your changes to “\(card.title)”. Edit the card and save it again.")
+                    }
                     return !Self.isConnectionFailure(error)
                 }
             }
@@ -489,6 +498,13 @@ final class AppStore: ObservableObject {
         serverWriteCount += 1
         lastServerDelete[serverID] = serverWriteCount
         pendingChanges.removeDelete(serverID)
+    }
+
+    /// Refused for its content, so sending the same again cannot work. A missing card (404)
+    /// is left to the next list, and these others can work later.
+    private static func isRejection(_ error: Error) -> Bool {
+        guard case NetworkError.server(let status, _) = error else { return false }
+        return (400..<500).contains(status) && ![401, 404, 408, 429].contains(status)
     }
 
     private static func isConnectionFailure(_ error: Error) -> Bool {
@@ -576,6 +592,7 @@ final class AppStore: ObservableObject {
     func deleteCollection(id: UUID) {
         guard collections.first(where: { $0.id == id })?.isDefault != true else { return }
         let serverID = collections.first(where: { $0.id == id })?.serverID
+        if let serverID { pendingChanges.addFolderDelete(serverID) }
         if let object = cdCollection(id: id) {
             detachCards(fromCollection: id, serverID: object.value(forKey: "serverID") as? String)
             context.delete(object)
@@ -583,15 +600,38 @@ final class AppStore: ObservableObject {
             reload()
             publishCollectionsToSharedInbox()
         }
-        guard hasCredentials(), let serverID else { return }
+        guard let serverID else { return }
         Task {
-            do {
-                try await deleteFolderAPI(serverID)
-            } catch where Self.isDefaultCollectionConflict(error) {
-                // The server kept it (it is the default): show the real list again.
+            await sendFolderDelete(serverID)
+            // The server kept it (it is the default): show the real list again.
+            if !pendingChanges.folderDeletes.contains(serverID), lastServerFolderDelete[serverID] == nil {
                 await syncCollections()
-            } catch {}
+            }
         }
+    }
+
+    /// Like `sendDelete`, for a collection. The default one is refused for good.
+    @discardableResult
+    private func sendFolderDelete(_ serverID: String) async -> Bool {
+        guard hasCredentials(), pendingChanges.folderDeletes.contains(serverID),
+              sendingFolderDeletes.insert(serverID).inserted else { return true }
+        defer { sendingFolderDeletes.remove(serverID) }
+        do {
+            try await deleteFolderAPI(serverID)
+        } catch where Self.isDefaultCollectionConflict(error) {
+            pendingChanges.removeFolderDelete(serverID)
+            return true
+        } catch {
+            return !Self.isConnectionFailure(error)
+        }
+        folderDeleteIsDone(serverID)
+        return true
+    }
+
+    private func folderDeleteIsDone(_ serverID: String) {
+        serverWriteCount += 1
+        lastServerFolderDelete[serverID] = serverWriteCount
+        pendingChanges.removeFolderDelete(serverID)
     }
 
     /// Cards and collections that exist only on this device (offline or never
@@ -621,8 +661,10 @@ final class AppStore: ObservableObject {
         clips = []
         pendingPhotos.removeAll()
         pendingChanges.removeAll()
+        rejectedEdits.removeAll()
         lastServerWrite.removeAll()
         lastServerDelete.removeAll()
+        lastServerFolderDelete.removeAll()
 
         for entity in ["CDCard", "CDCollection"] {
             let request = NSFetchRequest<NSManagedObject>(entityName: entity)
@@ -685,8 +727,20 @@ final class AppStore: ObservableObject {
         
         // 2. Fetch and reconcile
         do {
-            let remote = try await fetchFolders()
+            for serverID in pendingChanges.folderDeletes {
+                guard await sendFolderDelete(serverID) else { break }
+            }
+            let requestedAt = serverWriteCount
+            let waitingDeletes = pendingChanges.folderDeletes
+            let listed = try await fetchFolders()
             guard generation == resetGeneration else { return }
+            // Deleted here: waiting to be sent, or sent after this list was requested.
+            let remote = listed.filter { collection in
+                guard let id = collection.serverID else { return true }
+                return !pendingChanges.folderDeletes.contains(id) && (lastServerFolderDelete[id] ?? 0) <= requestedAt
+            }
+            // Already gone from the server: nothing left to delete.
+            waitingDeletes.subtracting(listed.compactMap(\.serverID)).forEach(folderDeleteIsDone)
             
             let existingCollections = fetchCollections()
             var existingByServerID: [String: NSManagedObject] = [:]
@@ -759,15 +813,17 @@ final class AppStore: ObservableObject {
     }
 
     /// Delete a server folder whose local collection is gone. Tries up to 3 times,
-    /// then logs and gives up (the folder stays on the server).
+    /// then logs and leaves it to the next sync.
     private func deleteOrphanFolder(_ serverID: String) async {
         let attempts = 3
+        let generation = resetGeneration
         for attempt in 1...attempts {
             do {
                 try await deleteFolderAPI(serverID)
                 return
             } catch {
                 if attempt == attempts {
+                    if generation == resetGeneration { pendingChanges.addFolderDelete(serverID) }
                     syncLog.error("Orphan folder \(serverID, privacy: .public) not deleted after \(attempts) attempts: \(error.localizedDescription, privacy: .public)")
                     return
                 }
@@ -827,7 +883,14 @@ final class AppStore: ObservableObject {
         do {
             let requestedAt = serverWriteCount
             let waitingDeletes = pendingChanges.deletes
-            let remote = try await fetchRemoteCards()
+            var remote = try await fetchRemoteCards()
+            // A card deleted elsewhere while the pages were read shifts the rest, so a list of
+            // several pages can miss one that exists. Only a card missing twice is gone.
+            let listed = Set(remote.compactMap(\.serverID))
+            let known = waitingDeletes.union(cards.compactMap(\.serverID))
+            if remote.count >= 100, !known.isSubset(of: listed) {
+                remote += try await fetchRemoteCards().filter { !listed.contains($0.serverID ?? "") }
+            }
             guard generation == resetGeneration else { return }
             reconcileCards(remote, requestedAt: requestedAt)
             // Already gone from the server: nothing left to delete.

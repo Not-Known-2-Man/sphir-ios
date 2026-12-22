@@ -2,7 +2,7 @@
 //  PendingChangeQueue.swift
 //  Sphir
 //
-//  Card edits and deletes the server does not have yet. Kept on disk, so closing
+//  Card edits, and card and collection deletes, the server does not have yet. Kept on disk, so closing
 //  the app or losing the connection never loses them. AppStore sends them.
 //
 
@@ -26,12 +26,13 @@ final class PendingChangeQueue {
     private struct Changes: Codable {
         var edits: [UUID: PendingEdit] = [:]
         var deletes: Set<String> = []
+        var folderDeletes: Set<String> = []
     }
 
     private let defaults: UserDefaults?
     private var changes: Changes {
         didSet {
-            if changes.edits.isEmpty, changes.deletes.isEmpty {
+            if changes.edits.isEmpty, changes.deletes.isEmpty, changes.folderDeletes.isEmpty {
                 defaults?.removeObject(forKey: Self.key)
             } else {
                 defaults?.set(try? JSONEncoder().encode(changes), forKey: Self.key)
@@ -56,6 +57,8 @@ final class PendingChangeQueue {
     var edits: [UUID: PendingEdit] { changes.edits }
     /// Server ids of the cards to delete.
     var deletes: Set<String> { changes.deletes }
+    /// Server ids of the collections to delete.
+    var folderDeletes: Set<String> { changes.folderDeletes }
 
     func addEdit(_ id: UUID, serverID: String?, fields: Set<String>) {
         var edit = changes.edits[id] ?? PendingEdit(fields: [])
@@ -78,6 +81,12 @@ final class PendingChangeQueue {
 
     func removeDelete(_ serverID: String) {
         if changes.deletes.contains(serverID) { changes.deletes.remove(serverID) }
+    }
+
+    func addFolderDelete(_ serverID: String) { changes.folderDeletes.insert(serverID) }
+
+    func removeFolderDelete(_ serverID: String) {
+        if changes.folderDeletes.contains(serverID) { changes.folderDeletes.remove(serverID) }
     }
 
     func removeAll() { changes = Changes() }
