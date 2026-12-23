@@ -325,6 +325,23 @@ struct PendingChangesTests {
         #expect(server.rows["C50"]?.title == "Mine")
     }
 
+    @Test func whenTheSecondReadFailsTheFirstListIsStillApplied() async throws {
+        for n in 1...101 { server.rows["C\(n)"] = .init(title: "Card \(n)") }
+        await store.syncCards()
+        server.rows["C2"]?.title = "Changed on the web"
+        server.skippedOnce = ["C50"]
+        server.duringList = { [server] in server.online = false }
+        await store.syncCards()
+        #expect(store.cards.contains { $0.title == "Changed on the web" })
+        #expect(store.cards.contains { $0.serverID == "C50" }, "not confirmed as deleted")
+
+        // Really deleted: a list that can be confirmed removes it.
+        server.online = true
+        server.rows["C50"] = nil
+        await store.syncCards()
+        #expect(!store.cards.contains { $0.serverID == "C50" })
+    }
+
     // MARK: - Collection deletes (S9)
 
     private func syncedCollection() async throws -> Collection {
@@ -376,6 +393,22 @@ struct PendingChangesTests {
         }
         #expect(names("F0") == ["Only there"])
         #expect(names("F2") == ["In two"])
+    }
+
+    @Test func aCardListRequestedBeforeACollectionDeleteKeepsItsCardsInTheDefaultOne() async throws {
+        server.folders = ["F0": "Unfiled Cards", "F1": "Trip"]
+        server.defaultFolder = "F0"
+        server.rows["C1"] = .init(title: "Card", folderIDs: ["F1"])
+        await store.syncCollections()
+        await store.syncCards()
+        let trip = try #require(store.collections.first { $0.serverID == "F1" })
+        server.duringList = { [self] in
+            store.deleteCollection(id: trip.id)
+            _ = await waitUntil { server.folders["F1"] == nil }
+            await settle()
+        }
+        await store.syncCards()
+        #expect(store.cards.first?.collectionID == store.defaultCollection?.id)
     }
 
     /// A field added to the queue later must not discard what is already stored.

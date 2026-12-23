@@ -888,13 +888,18 @@ final class AppStore: ObservableObject {
             // several pages can miss one that exists. Only a card missing twice is gone.
             let listed = Set(remote.compactMap(\.serverID))
             let known = waitingDeletes.union(cards.compactMap(\.serverID))
+            var unconfirmed = Set<String>()
             if remote.count >= 100, !known.isSubset(of: listed) {
-                remote += try await fetchRemoteCards().filter { !listed.contains($0.serverID ?? "") }
+                if let again = try? await fetchRemoteCards() {
+                    remote += again.filter { !listed.contains($0.serverID ?? "") }
+                } else {
+                    unconfirmed = known.subtracting(listed)
+                }
             }
             guard generation == resetGeneration else { return }
-            reconcileCards(remote, requestedAt: requestedAt)
+            reconcileCards(remote, requestedAt: requestedAt, unconfirmed: unconfirmed)
             // Already gone from the server: nothing left to delete.
-            waitingDeletes.subtracting(remote.compactMap(\.serverID)).forEach(deleteIsDone)
+            waitingDeletes.subtracting(remote.compactMap(\.serverID)).subtracting(unconfirmed).forEach(deleteIsDone)
             for id in pendingChanges.edits.keys {
                 guard await sendEdit(id) else { break }
             }
@@ -1193,7 +1198,8 @@ final class AppStore: ObservableObject {
     /// Reconciles local CoreData cards against a remote card list.
     /// `requestedAt` is the write count when the list was requested; cards written to the
     /// server after it keep their local state until the next list.
-    func reconcileCards(_ remote: [BusinessDTO], requestedAt: Int? = nil) {
+    /// `unconfirmed` are cards missing from the list that may still exist: they stay.
+    func reconcileCards(_ remote: [BusinessDTO], requestedAt: Int? = nil, unconfirmed: Set<String> = []) {
         let localCards = fetchCards()
         func isNewerThanList(_ object: NSManagedObject) -> Bool {
             guard let requestedAt, let id = object.value(forKey: "id") as? UUID, let write = lastServerWrite[id] else { return false }
@@ -1209,7 +1215,7 @@ final class AppStore: ObservableObject {
             if pendingChanges.deletes.contains(remoteID) { continue }
             if let requestedAt, let delete = lastServerDelete[remoteID], delete > requestedAt { continue }
 
-            let place = place(of: dto)
+            let place = place(of: dto, requestedAt: requestedAt)
             if let existingObject = localCards.first(where: { ($0.value(forKey: "serverID") as? String) == remoteID }) {
                 if isNewerThanList(existingObject) { continue }
                 // Update text fields of the existing local card, leaving imageData untouched!
@@ -1248,7 +1254,7 @@ final class AppStore: ObservableObject {
             let status = object.value(forKey: "syncStatus") as? String
             let serverID = object.value(forKey: "serverID") as? String
             
-            if status == SyncStatus.synced.rawValue, let sid = serverID, !remoteServerIDs.contains(sid),
+            if status == SyncStatus.synced.rawValue, let sid = serverID, !remoteServerIDs.contains(sid), !unconfirmed.contains(sid),
                !isNewerThanList(object) {
                 (object.value(forKey: "id") as? UUID).map(pendingChanges.removeEdit)
                 context.delete(object)
@@ -1260,9 +1266,10 @@ final class AppStore: ObservableObject {
     }
 
     /// Where a listed card goes on this device. A collection waiting to be deleted on the
-    /// server no longer counts: as in `detachCards`, the next one or the default takes over.
-    private func place(of dto: BusinessDTO) -> (collectionID: UUID?, folderServerIDs: [String]) {
+    /// server, or deleted after the list was requested, no longer counts: as in `detachCards`, the next one or the default takes over.
+    private func place(of dto: BusinessDTO, requestedAt: Int?) -> (collectionID: UUID?, folderServerIDs: [String]) {
         let deleted = pendingChanges.folderDeletes
+            .union(lastServerFolderDelete.filter { $0.value > (requestedAt ?? .max) }.keys)
         let remaining = dto.folderServerIDs.filter { !deleted.contains($0) }
         guard let primary = dto.folderServerID else { return (nil, remaining) }
         if deleted.contains(primary) {

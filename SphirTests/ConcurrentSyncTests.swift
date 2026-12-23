@@ -331,6 +331,11 @@ struct ConcurrentSyncTests {
         await settle()
         #expect(api.folderDeleteAttempts == 3)
         #expect(api.deletedFolders.isEmpty)
+
+        // The next sync tries again.
+        api.failFolderDeletes = 0
+        await store.syncCollections()
+        #expect(api.deletedFolders == ["F1"])
     }
 
     @Test func folderOfAKeptCollectionIsNotDeleted() async {
