@@ -16,7 +16,7 @@ import Testing
 struct PendingChangesTests {
     /// A server with real state, so the tests check what it ends up with.
     private final class Server {
-        struct Row { var title: String; var website = ""; var isPrivate = true; var image: String? }
+        struct Row { var title: String; var website = ""; var isPrivate = true; var image: String?; var folderIDs: [String] = [] }
         var online = true
         var status: Int?
         var rows: [String: Row] = [:]
@@ -28,6 +28,7 @@ struct PendingChangesTests {
         var updateStatus: Int?
         var deleteStatus: Int?
         var folders: [String: String] = [:]
+        var defaultFolder: String?
         var folderDeleteStatus: Int?
         var duringFolderList: (() async -> Void)?
         /// Card ids a list misses once, like a page shift while reading several pages.
@@ -49,6 +50,8 @@ struct PendingChangesTests {
             let json = rows.map { id, row -> [String: Any] in
                 var dto: [String: Any] = ["id": id, "title": row.title, "website": row.website, "is_private": row.isPrivate]
                 dto["og_image"] = row.image
+                dto["folder_id"] = row.folderIDs.first
+                dto["folder_ids"] = row.folderIDs
                 return dto
             }
             var answer = try JSONDecoder().decode([BusinessDTO].self, from: JSONSerialization.data(withJSONObject: json))
@@ -62,7 +65,7 @@ struct PendingChangesTests {
 
         func listFolders() async throws -> [Collection] {
             try connected()
-            let answer = folders.map { Collection(name: $1, cardCount: 0, serverID: $0) }
+            let answer = folders.map { Collection(name: $1, cardCount: 0, serverID: $0, isDefault: $0 == defaultFolder) }
             let hook = duringFolderList
             duringFolderList = nil
             await hook?()
@@ -354,6 +357,31 @@ struct PendingChangesTests {
         server.folderDeleteStatus = nil
         await store.syncCollections()
         #expect(server.folders.isEmpty)
+    }
+
+    @Test func cardsOfACollectionStillWaitingToBeDeletedAreNotLeftWithoutOne() async throws {
+        server.folders = ["F0": "Unfiled Cards", "F1": "Trip", "F2": "Food"]
+        server.defaultFolder = "F0"
+        server.rows["C1"] = .init(title: "Only there", folderIDs: ["F1"])
+        server.rows["C2"] = .init(title: "In two", folderIDs: ["F1", "F2"])
+        await store.syncCollections()
+        await store.syncCards()
+        server.folderDeleteStatus = 500
+        store.deleteCollection(id: try #require(store.collections.first { $0.serverID == "F1" }).id)
+        await settle()
+        await store.syncCollections()
+        await store.syncCards()
+        func names(_ serverID: String) -> [String] {
+            store.collections.first { $0.serverID == serverID }.map { store.cards(in: $0.id).map(\.title) } ?? []
+        }
+        #expect(names("F0") == ["Only there"])
+        #expect(names("F2") == ["In two"])
+    }
+
+    /// A field added to the queue later must not discard what is already stored.
+    @Test func aStoredQueueWithoutTheNewerFieldsIsStillRead() throws {
+        defaults.set(Data(#"{"deletes":["C9"]}"#.utf8), forKey: PendingChangeQueue.key)
+        #expect(PendingChangeQueue(defaults: defaults).deletes == ["C9"])
     }
 
     @Test func theDefaultCollectionRefusedByTheServerComesBack() async throws {

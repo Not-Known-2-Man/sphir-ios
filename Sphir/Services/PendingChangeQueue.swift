@@ -27,6 +27,16 @@ final class PendingChangeQueue {
         var edits: [UUID: PendingEdit] = [:]
         var deletes: Set<String> = []
         var folderDeletes: Set<String> = []
+
+        init() {}
+
+        /// A missing field is empty: adding one must not discard a stored queue.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            edits = try c.decodeIfPresent([UUID: PendingEdit].self, forKey: .edits) ?? [:]
+            deletes = try c.decodeIfPresent(Set<String>.self, forKey: .deletes) ?? []
+            folderDeletes = try c.decodeIfPresent(Set<String>.self, forKey: .folderDeletes) ?? []
+        }
     }
 
     private let defaults: UserDefaults?

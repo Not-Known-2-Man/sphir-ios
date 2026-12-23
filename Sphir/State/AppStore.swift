@@ -1209,6 +1209,7 @@ final class AppStore: ObservableObject {
             if pendingChanges.deletes.contains(remoteID) { continue }
             if let requestedAt, let delete = lastServerDelete[remoteID], delete > requestedAt { continue }
 
+            let place = place(of: dto)
             if let existingObject = localCards.first(where: { ($0.value(forKey: "serverID") as? String) == remoteID }) {
                 if isNewerThanList(existingObject) { continue }
                 // Update text fields of the existing local card, leaving imageData untouched!
@@ -1224,27 +1225,20 @@ final class AppStore: ObservableObject {
                     "published": dto.published,
                     "isPrivate": dto.isPrivate,
                     "contentKind": dto.contentKind?.rawValue,
-                    "folderIDsJSON": encodeTags(dto.folderServerIDs),
+                    "folderIDsJSON": encodeTags(place.folderServerIDs),
                     "imageURL": dto.imageURL,
                 ]
                 for (key, value) in values where !edited.contains(key) {
                     existingObject.setValue(value, forKey: key)
                 }
 
-                if let folderServerID = dto.folderServerID,
-                   let folder = cdCollection(serverID: folderServerID) {
-                    existingObject.setValue(folder.value(forKey: "id") as? UUID, forKey: "collectionID")
-                } else {
-                    existingObject.setValue(nil, forKey: "collectionID")
-                }
+                existingObject.setValue(place.collectionID, forKey: "collectionID")
                 existingObject.setValue(SyncStatus.synced.rawValue, forKey: "syncStatus")
             } else {
                 // Create new local card
                 var card = dto.toCard()
-                if let folderServerID = dto.folderServerID,
-                   let folder = cdCollection(serverID: folderServerID) {
-                    card.collectionID = folder.value(forKey: "id") as? UUID
-                }
+                card.collectionID = place.collectionID
+                card.folderServerIDs = place.folderServerIDs
                 insert(card)
             }
         }
@@ -1263,6 +1257,18 @@ final class AppStore: ObservableObject {
         
         save()
         reload()
+    }
+
+    /// Where a listed card goes on this device. A collection waiting to be deleted on the
+    /// server no longer counts: as in `detachCards`, the next one or the default takes over.
+    private func place(of dto: BusinessDTO) -> (collectionID: UUID?, folderServerIDs: [String]) {
+        let deleted = pendingChanges.folderDeletes
+        let remaining = dto.folderServerIDs.filter { !deleted.contains($0) }
+        guard let primary = dto.folderServerID else { return (nil, remaining) }
+        if deleted.contains(primary) {
+            return (primaryCollectionID(for: remaining) ?? defaultCollection?.id, remaining)
+        }
+        return (cdCollection(serverID: primary)?.value(forKey: "id") as? UUID, remaining)
     }
 
     // MARK: - CoreData helpers
