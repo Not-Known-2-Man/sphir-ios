@@ -274,29 +274,29 @@ struct PreviewFallbackTests {
 
     @Test func postsTheHTMLWhenAvailable() async throws {
         StubProtocol.handler = { _ in (200, ok) }
-        let p = try await service().preview(url: "https://a.test", html: "<head></head>")
+        let p = try await service().preview(url: "https://a.test", html: "<head></head>", ai: true)
         #expect(p.type == "recipe" && p.title == "T")
         #expect(StubProtocol.seen == ["POST /api/v1/preview"])
     }
 
     @Test func fallsBackToGETWhenPOSTIsMissing() async throws {
         StubProtocol.handler = { $0.httpMethod == "POST" ? (404, #"{"error":"Not found"}"#) : (200, ok) }
-        let p = try await service().preview(url: "https://a.test", html: "<head></head>")
+        let p = try await service().preview(url: "https://a.test", html: "<head></head>", ai: true)
         #expect(p.title == "T")
         #expect(StubProtocol.seen == ["POST /api/v1/preview", "GET /api/v1/preview"])
     }
 
     @Test func usesGETWithoutHTML() async throws {
         StubProtocol.handler = { _ in (200, ok) }
-        _ = try await service().preview(url: "https://a.test", html: nil)
-        _ = try await service().preview(url: "https://a.test", html: "")
+        _ = try await service().preview(url: "https://a.test", html: nil, ai: true)
+        _ = try await service().preview(url: "https://a.test", html: "", ai: true)
         #expect(StubProtocol.seen == ["GET /api/v1/preview"])
     }
 
     @Test func surfacesTheErrorWhenGETFailsToo() async {
         StubProtocol.handler = { _ in (422, #"{"error":"Could not fetch metadata"}"#) }
         await #expect(throws: NetworkError.self) {
-            _ = try await service().preview(url: "https://a.test", html: "<head></head>")
+            _ = try await service().preview(url: "https://a.test", html: "<head></head>", ai: true)
         }
     }
 }

@@ -595,10 +595,23 @@ enum DetailDateFormatter {
 }
 
 /// Reusable back/title bar for detail screens.
-struct DetailTopBar: View {
+struct DetailTopBar<Trailing: View>: View {
     let title: String
     var backIdentifier: String = "detailBackButton"
     let onBack: () -> Void
+    @ViewBuilder let trailing: () -> Trailing
+
+    init(
+        title: String,
+        backIdentifier: String = "detailBackButton",
+        onBack: @escaping () -> Void,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.title = title
+        self.backIdentifier = backIdentifier
+        self.onBack = onBack
+        self.trailing = trailing
+    }
 
     var body: some View {
         ZStack {
@@ -619,7 +632,10 @@ struct DetailTopBar: View {
                 .accessibilityIdentifier(backIdentifier)
                 .accessibilityLabel("Back")
                 .accessibilityHint("Returns to the previous screen")
+
                 Spacer()
+
+                trailing()
             }
         }
         .padding(.horizontal, 20)
@@ -631,6 +647,18 @@ struct DetailTopBar: View {
                     alignment: .bottom
                 )
         )
+    }
+}
+
+extension DetailTopBar where Trailing == EmptyView {
+    init(
+        title: String,
+        backIdentifier: String = "detailBackButton",
+        onBack: @escaping () -> Void
+    ) {
+        self.init(title: title, backIdentifier: backIdentifier, onBack: onBack) {
+            EmptyView()
+        }
     }
 }
 

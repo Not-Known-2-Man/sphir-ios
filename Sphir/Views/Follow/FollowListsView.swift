@@ -302,7 +302,7 @@ struct FollowingListView: View {
     }
 }
 
-private struct UserAvatarCircle: View {
+struct UserAvatarCircle: View {
     let displayName: String
     let username: String
 

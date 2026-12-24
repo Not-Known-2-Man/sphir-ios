@@ -185,6 +185,23 @@ struct ClipDraft: Equatable {
                         price: price.isEmpty ? nil : price, clip: clip)
     }
 
+    /// Completes untouched fields with the AI's preview, keeping user edits and
+    /// any image the user already picked.
+    mutating func fill(from ai: ClipDraft, original: ClipDraft, keepingImage: Bool = false) {
+        if url == original.url, !ai.url.isEmpty { url = ai.url }
+        if title == original.title, !ai.title.isEmpty { title = ai.title }
+        if description == original.description, !ai.description.isEmpty { description = ai.description }
+        if !keepingImage, imageURL == original.imageURL, let aiImage = ai.imageURL, !aiImage.isEmpty {
+            imageURL = aiImage
+        }
+        if type == original.type { type = ai.type }
+        if tags == original.tags, !ai.tags.isEmpty { tags = ai.tags }
+        if price == original.price, !ai.price.isEmpty { price = ai.price }
+        if site == original.site, !ai.site.isEmpty { site = ai.site }
+        if published == original.published, !ai.published.isEmpty { published = ai.published }
+        if contentKind == original.contentKind, let aiKind = ai.contentKind { contentKind = aiKind }
+    }
+
     // MARK: Helpers
 
     /// Same domain rules as the API (S8), without any page data.

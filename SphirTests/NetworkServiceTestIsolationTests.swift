@@ -39,7 +39,7 @@ struct NetworkServiceTestIsolationTests {
         var caughtExpectedError = false
         let elapsed = await clock.measure {
             do {
-                _ = try await NetworkService.shared.preview(url: "https://example.com")
+                _ = try await NetworkService.shared.preview(url: "https://example.com", ai: true)
                 Issue.record("Expected NetworkService.shared.preview to throw NetworkError.transport")
             } catch NetworkError.transport(let underlying) {
                 if let urlError = underlying as? URLError, urlError.code == .notConnectedToInternet {

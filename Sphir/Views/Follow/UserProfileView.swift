@@ -17,16 +17,46 @@ struct UserProfileView: View {
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var isMutatingFollow = false
+    @State private var isBlocking = false
     @State private var notFound = false
     @State private var errorMessage: String?
     @State private var showUnfollowConfirm = false
+    @State private var showBlockConfirm = false
     @State private var showSetUsernamePrompt = false
     @State private var showSetUsernameSheet = false
+    @State private var reportTarget: ReportTarget?
+
+    private var canModerateProfile: Bool {
+        guard let profile else { return false }
+        return !session.isGuest && profile.followStatus != .selfProfile
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            DetailTopBar(title: "Profile", backIdentifier: "userProfileBackButton") {
+            DetailTopBar(title: "Profile", backIdentifier: "userProfileBackButton", onBack: {
                 dismiss()
+            }) {
+                // Someone who blocked the user is "not found", and can still be reported.
+                if canModerateProfile || (notFound && !session.isGuest) {
+                    TopBarMenu {
+                        Button {
+                            reportTarget = .profile(username: profile?.username ?? username)
+                        } label: {
+                            Label("Report", systemImage: "flag")
+                        }
+                        .accessibilityIdentifier("profileReportButton")
+
+                        if profile != nil {
+                            Button(role: .destructive) {
+                                showBlockConfirm = true
+                            } label: {
+                                Label("Block", systemImage: "hand.raised.slash")
+                            }
+                            .accessibilityIdentifier("profileBlockButton")
+                        }
+                    }
+                    .accessibilityIdentifier("profileMoreMenu")
+                }
             }
 
             if isLoading && profile == nil {
@@ -88,6 +118,18 @@ struct UserProfileView: View {
         .sheet(isPresented: $showSetUsernameSheet) {
             SetUsernameSheet()
                 .environmentObject(session)
+        }
+        .sheet(item: $reportTarget) { target in
+            ReportSheet(target: target, offersBlock: profile != nil)
+        }
+        .alert("Block @\(profile?.username ?? username)?", isPresented: $showBlockConfirm) {
+            Button("Block", role: .destructive) {
+                Task { await blockUser() }
+            }
+            .disabled(isBlocking)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You will no longer see each other in Sphir, and you will stop following each other. They are not told.")
         }
         .alert(
             "Something went wrong",
@@ -206,7 +248,11 @@ struct UserProfileView: View {
                 LazyVStack(spacing: 10) {
                     ForEach(profile.collections) { collection in
                         NavigationLink {
-                            PublicCollectionDetailView(username: profile.username, collection: collection)
+                            PublicCollectionDetailView(
+                                username: profile.username,
+                                collection: collection,
+                                canReport: canModerateProfile
+                            )
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -336,11 +382,24 @@ struct UserProfileView: View {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
+    private func blockUser() async {
+        guard !isBlocking else { return }
+        isBlocking = true
+        defer { isBlocking = false }
+        do {
+            try await SafetyService.block(profile?.username ?? username)
+            dismiss()
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
 }
 
 struct PublicCollectionDetailView: View {
     let username: String
     let collection: ProfileCollection
+    var canReport: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -348,11 +407,28 @@ struct PublicCollectionDetailView: View {
     @State private var detail: ProfileCollectionDetail?
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var reportTarget: ReportTarget?
 
     var body: some View {
         VStack(spacing: 0) {
-            DetailTopBar(title: "Collection", backIdentifier: "publicCollectionBackButton") {
+            DetailTopBar(title: "Collection", backIdentifier: "publicCollectionBackButton", onBack: {
                 dismiss()
+            }) {
+                if canReport {
+                    TopBarMenu {
+                        Button {
+                            reportTarget = .collection(
+                                username: username,
+                                id: collection.id,
+                                name: detail?.collection.name ?? collection.name
+                            )
+                        } label: {
+                            Label("Report collection", systemImage: "flag")
+                        }
+                        .accessibilityIdentifier("collectionReportButton")
+                    }
+                    .accessibilityIdentifier("collectionMoreMenu")
+                }
             }
 
             if isLoading && detail == nil {
@@ -387,9 +463,19 @@ struct PublicCollectionDetailView: View {
                         } else {
                             LazyVStack(spacing: 10) {
                                 ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
-                                    PublicCardRow(card: card) {
-                                        openCardURL(card)
-                                    }
+                                    PublicCardRow(
+                                        card: card,
+                                        canReport: canReport,
+                                        onTap: { openCardURL(card) },
+                                        onReport: { cardId in
+                                            reportTarget = .card(
+                                                username: username,
+                                                collectionId: collection.id,
+                                                id: cardId,
+                                                title: card.title
+                                            )
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -403,6 +489,9 @@ struct PublicCollectionDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: collection.id) {
             await load()
+        }
+        .sheet(item: $reportTarget) { target in
+            ReportSheet(target: target)
         }
     }
 
@@ -430,9 +519,29 @@ struct PublicCollectionDetailView: View {
     }
 }
 
+/// "•••" of a top bar: a full-size touch target that does not make the bar taller.
+private struct TopBarMenu<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu(content: items) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(SphirColor.taupe)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options")
+        // Outside the menu: inside its label it would also shrink the touch area.
+        .padding(.vertical, -12)
+    }
+}
+
 private struct PublicCardRow: View {
     let card: PublicCard
+    var canReport: Bool = false
     let onTap: () -> Void
+    var onReport: ((Int) -> Void)? = nil
 
     private var hasWebURL: Bool {
         guard let raw = card.url?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -443,47 +552,68 @@ private struct PublicCardRow: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                thumbnail
+        HStack(spacing: 4) {
+            Button(action: onTap) {
+                HStack(spacing: 12) {
+                    thumbnail
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(card.title)
-                        .font(SphirFont.body(15, weight: .semibold))
-                        .foregroundColor(SphirColor.textPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    if let site = card.site, !site.isEmpty {
-                        Text(site)
-                            .font(SphirFont.body(12, weight: .medium))
-                            .foregroundColor(SphirColor.taupe)
-                            .lineLimit(1)
-                    }
-
-                    if let description = card.description, !description.isEmpty {
-                        Text(description)
-                            .font(SphirFont.body(12))
-                            .foregroundColor(SphirColor.mutedText)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(card.title)
+                            .font(SphirFont.body(15, weight: .semibold))
+                            .foregroundColor(SphirColor.textPrimary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+
+                        if let site = card.site, !site.isEmpty {
+                            Text(site)
+                                .font(SphirFont.body(12, weight: .medium))
+                                .foregroundColor(SphirColor.taupe)
+                                .lineLimit(1)
+                        }
+
+                        if let description = card.description, !description.isEmpty {
+                            Text(description)
+                                .font(SphirFont.body(12))
+                                .foregroundColor(SphirColor.mutedText)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+
+                    Spacer()
+
+                    if hasWebURL {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(SphirColor.mutedText)
                     }
                 }
-
-                Spacer()
-
-                if hasWebURL {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(SphirColor.mutedText)
-                }
+                .padding(12)
+                .contentShape(Rectangle())
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+            .buttonStyle(.plain)
+            .disabled(!hasWebURL)
+
+            if canReport, let cardId = card.id {
+                Menu {
+                    Button {
+                        onReport?(cardId)
+                    } label: {
+                        Label("Report", systemImage: "flag")
+                    }
+                    .accessibilityIdentifier("cardReportButton")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(SphirColor.mutedText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More options")
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!hasWebURL)
+        .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
     }
 
     @ViewBuilder

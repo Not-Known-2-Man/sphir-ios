@@ -26,12 +26,12 @@ struct PhotoAITests {
     }
 
     private func ask(
-        ocr: String, allowed: Bool, calls: Calls,
+        ocr: String, consent: AIConsent, calls: Calls,
         image: Result<ScreenshotAIResponse, Error> = .success(.init(ai: true, title: "MacBook")),
         text: Result<ScreenshotAIResponse, Error> = .success(.init(ai: true, title: "From text"))
     ) async -> ScreenshotAIResponse? {
         await PhotoAI.answer(
-            imageData: photo, ocrText: ocr, photosAllowed: allowed,
+            imageData: photo, ocrText: ocr, consent: consent,
             fromImage: { _ in calls.images += 1; return try image.get() },
             fromText: { calls.texts.append($0); return try text.get() }
         )
@@ -39,28 +39,28 @@ struct PhotoAITests {
 
     @Test func withPermissionOnlyThePhotoIsSent() async {
         let calls = Calls()
-        #expect(await ask(ocr: "some text", allowed: true, calls: calls)?.title == "MacBook")
+        #expect(await ask(ocr: "some text", consent: .all, calls: calls)?.title == "MacBook")
         #expect(calls.images == 1)
         #expect(calls.texts.isEmpty)
     }
 
     @Test func withoutPermissionThePhotoNeverLeaves() async {
         let calls = Calls()
-        #expect(await ask(ocr: "some text", allowed: false, calls: calls)?.title == "From text")
-        #expect(await ask(ocr: " \n", allowed: false, calls: calls) == nil)
+        #expect(await ask(ocr: "some text", consent: .textOnly, calls: calls)?.title == "From text")
+        #expect(await ask(ocr: " \n", consent: .textOnly, calls: calls) == nil)
         #expect(calls.images == 0)
         #expect(calls.texts == ["some text"])
     }
 
     @Test func aPhotoTheAICannotReadFallsBackToItsText() async {
         let calls = Calls()
-        #expect(await ask(ocr: "label", allowed: true, calls: calls, image: .failure(Offline()))?.title == "From text")
-        #expect(await ask(ocr: "label", allowed: true, calls: calls, image: .success(.init(ai: false)))?.title == "From text")
+        #expect(await ask(ocr: "label", consent: .all, calls: calls, image: .failure(Offline()))?.title == "From text")
+        #expect(await ask(ocr: "label", consent: .all, calls: calls, image: .success(.init(ai: false)))?.title == "From text")
         #expect(calls.texts == ["label", "label"])
     }
 
     @Test func offlineThereIsNoAnswer() async {
-        let answer = await ask(ocr: "label", allowed: true, calls: Calls(), image: .failure(Offline()), text: .failure(Offline()))
+        let answer = await ask(ocr: "label", consent: .all, calls: Calls(), image: .failure(Offline()), text: .failure(Offline()))
         #expect(answer == nil)
     }
 
@@ -78,13 +78,14 @@ struct PhotoAITests {
         let name = "PhotoAITests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(true, forKey: PhotoAI.allowedKey)
+        defaults.set(AIConsent.all.rawValue, forKey: AIConsent.key)
         let session = AuthSession(
             isLoggedIn: true, userEmail: "a@example.com", isMock: false,
-            wipeLocalData: {}, clearKeychain: {}, signOutRequest: {}, defaults: defaults
+            wipeLocalData: {}, clearKeychain: {}, signOutRequest: {},
+            defaults: defaults, sharedDefaults: defaults
         )
         await session.signOut()
-        #expect(defaults.object(forKey: PhotoAI.allowedKey) == nil)
+        #expect(defaults.object(forKey: AIConsent.key) == nil)
     }
 
     /// The share extension can clear the credentials on a 401 without `clearSession` running.
@@ -94,17 +95,17 @@ struct PhotoAITests {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         defaults.set("a@example.com", forKey: "auth.dataOwner")
-        defaults.set(true, forKey: PhotoAI.allowedKey)
+        defaults.set(AIConsent.all.rawValue, forKey: AIConsent.key)
         let session = AuthSession(
             isLoggedIn: false, isMock: false,
             wipeLocalData: {}, clearKeychain: {},
             signInRequest: { email, _ in SignInResponse(token: "t", uid: email, client: nil, firstName: nil, lastName: nil) },
             saveCredentials: { _ in },
             meRequest: { throw Offline() },
-            defaults: defaults
+            defaults: defaults, sharedDefaults: defaults
         )
         try await session.signIn(email: email, password: "x")
-        #expect((defaults.object(forKey: PhotoAI.allowedKey) != nil) == kept)
+        #expect((defaults.object(forKey: AIConsent.key) != nil) == kept)
     }
 
     @Test(arguments: [true, false])

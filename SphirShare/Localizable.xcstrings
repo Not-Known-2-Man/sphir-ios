@@ -2676,6 +2676,91 @@
           }
         }
       }
+    },
+    "Let AI fill in your cards?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let AI fill in your cards?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Dejar que la IA complete tus tarjetas?"
+          }
+        }
+      }
+    },
+    "Sphir can send the links you save and their page text, your photos and the text in them to Claude, an AI made by Anthropic, to suggest a title, a description and a collection. The names of your collections are sent too. Your name and email are not. You can change this in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir can send the links you save and their page text, your photos and the text in them to Claude, an AI made by Anthropic, to suggest a title, a description and a collection. The names of your collections are sent too. Your name and email are not. You can change this in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir puede enviar los enlaces que guardas y el texto de su página, tus fotos y el texto que contienen a Claude, una IA de Anthropic, para sugerir un título, una descripción y una colección. También se envían los nombres de tus colecciones. Tu nombre y correo no. Puedes cambiarlo en Ajustes."
+          }
+        }
+      }
+    },
+    "No AI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin IA"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
+        }
+      }
+    },
+    "Sphir AI is reading...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir AI is reading..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir AI está leyendo..."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

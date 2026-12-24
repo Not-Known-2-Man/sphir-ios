@@ -45,6 +45,7 @@ final class AuthSession: ObservableObject {
     /// account (it has no "@"), so the next sign-in starts clean.
     private static let unknownOwner = "unknown-owner"
     private let defaults: UserDefaults
+    private let sharedDefaults: UserDefaults
 
     private let deleteAccountRequest: DeleteAccountRequest
     private let wipeLocalData: WipeLocalData
@@ -84,12 +85,14 @@ final class AuthSession: ObservableObject {
             try await FollowService.me()
         },
         unsyncedItemCount: @escaping () -> Int = { 0 },
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        sharedDefaults: UserDefaults = AIConsent.store
     ) {
         self.saveCredentials = saveCredentials
         self.meRequest = meRequest
         self.unsyncedItemCount = unsyncedItemCount
         self.defaults = defaults
+        self.sharedDefaults = sharedDefaults
         self.signInRequest = signInRequest
         self.signOutRequest = signOutRequest
         self.deleteAccountRequest = deleteAccountRequest
@@ -177,7 +180,7 @@ final class AuthSession: ObservableObject {
         }
         // The share extension can end a session without clearSession running.
         if defaults.string(forKey: ownerKey) != owner {
-            defaults.removeObject(forKey: PhotoAI.allowedKey)
+            sharedDefaults.removeObject(forKey: AIConsent.key)
         }
         // Owner before token: a crash in between leaves a logged-out device
         // whose data is already tied to the account that signed in.
@@ -323,12 +326,13 @@ final class AuthSession: ObservableObject {
         username = nil
         if clearCredentials {
             clearKeychain()
+            // The next account on this iPhone answers the AI question itself. After a 401
+            // the answer stays: signIn removes it if another account signs in.
+            sharedDefaults.removeObject(forKey: AIConsent.key)
         }
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
         defaults.removeObject(forKey: usernameKey)
-        // The next account on this iPhone answers the photo AI question itself.
-        defaults.removeObject(forKey: PhotoAI.allowedKey)
     }
 
     private func cacheProfile() {

@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var showingDeleteAccountSheet = false
     @State private var showingSignOutConfirmation = false
     @State private var showingSetUsernameSheet = false
-    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
+    @AppStorage(AIConsent.key, store: AIConsent.store) private var aiConsent: AIConsent?
 
     private var unsyncedCount: Int { session.isMockSession ? 0 : store.unsyncedItemCount }
 
@@ -38,6 +38,7 @@ struct SettingsView: View {
                         }
                         syncStatusCard
                         aboutSection
+                        legalSection
 
                         #if DEBUG
                         resetOnboardingButton
@@ -170,6 +171,17 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settingsFollowingRow")
+
+            Divider()
+                .background(SphirColor.border)
+
+            NavigationLink {
+                BlockedAccountsView()
+            } label: {
+                settingsNavRow(icon: "hand.raised.slash", title: "Blocked accounts")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsBlockedAccountsRow")
         }
         .background(card)
     }
@@ -198,21 +210,48 @@ struct SettingsView: View {
     // MARK: - Photo AI
 
     private var photoAISection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { photoAIAllowed == true }, set: { photoAIAllowed = $0 })) {
-                Label("Recognize photos with AI", systemImage: "sparkles")
+        let aiOn = aiConsent?.allowsAI == true
+        return VStack(alignment: .leading, spacing: 10) {
+            // Turning AI on never turns photos on: they have their own switch below.
+            Toggle(isOn: Binding(get: { aiOn }, set: { aiConsent = $0 ? .textOnly : .off })) {
+                Label("Use AI to fill in cards", systemImage: "sparkles")
                     .font(SphirFont.body(15, weight: .semibold))
                     .foregroundColor(SphirColor.textPrimary)
             }
             .tint(SphirColor.taupe)
-            .accessibilityIdentifier("photoAIToggle")
-            Text("On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too.")
+            .accessibilityIdentifier("aiToggle")
+
+            if aiOn {
+                Divider()
+                    .background(SphirColor.border)
+
+                Toggle(isOn: Binding(
+                    get: { aiConsent == .all },
+                    set: { aiConsent = $0 ? .all : .textOnly }
+                )) {
+                    Text("Send photos too")
+                        .font(SphirFont.body(14, weight: .medium))
+                        .foregroundColor(SphirColor.textPrimary)
+                }
+                .tint(SphirColor.taupe)
+                .accessibilityIdentifier("photoAIToggle")
+            }
+
+            Text(aiFooter)
                 .font(SphirFont.body(12))
                 .foregroundColor(SphirColor.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .background(card)
+    }
+
+    private var aiFooter: LocalizedStringKey {
+        switch aiConsent {
+        case .all: "Links, their page text, your photos and the text in them are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+        case .textOnly: "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+        case .off, nil: "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone."
+        }
     }
 
     // MARK: - Sync status
@@ -261,6 +300,37 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
+        .background(card)
+    }
+
+    // MARK: - Legal
+
+    private var legalSection: some View {
+        VStack(spacing: 0) {
+            Link(destination: LegalLinks.privacy) {
+                settingsNavRow(icon: "hand.raised", title: "Privacy Policy")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsPrivacyLink")
+
+            Divider()
+                .background(SphirColor.border)
+
+            Link(destination: LegalLinks.terms) {
+                settingsNavRow(icon: "doc.text", title: "Terms of Use")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsTermsLink")
+
+            Divider()
+                .background(SphirColor.border)
+
+            Link(destination: LegalLinks.support) {
+                settingsNavRow(icon: "questionmark.circle", title: "Support")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsSupportLink")
+        }
         .background(card)
     }
 

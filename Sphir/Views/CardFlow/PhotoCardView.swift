@@ -3,7 +3,7 @@
 //  Sphir
 //
 //  Photos / Camera flow: pick a photo (or capture one), read its EXIF
-//  metadata (date, location, camera) and its text, auto-fill an editable card
+//  metadata (date, camera) and its text, auto-fill an editable card
 //  (with AI when possible), and save it to a collection.
 //
 
@@ -35,7 +35,7 @@ struct PhotoCardView: View {
     @State private var showAILabel = false
     /// Waiting for the user to answer the AI question.
     @State private var pendingAI: AIRequest?
-    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
+    @AppStorage(AIConsent.key, store: AIConsent.store) private var aiConsent: AIConsent?
 
     private var isCamera: Bool { flow.selectedSource == .camera }
 
@@ -65,10 +65,12 @@ struct PhotoCardView: View {
                             unavailableNotice
                         } else if image != nil {
                             if let pendingAI {
-                                PhotoAIConsentCard { allowed in
-                                    photoAIAllowed = allowed
+                                AIConsentCard { consent in
+                                    aiConsent = consent
                                     self.pendingAI = nil
-                                    recognition = Task { await enrichWithAI(pendingAI) }
+                                    if consent.allowsAI {
+                                        recognition = Task { await enrichWithAI(pendingAI) }
+                                    }
                                 }
                             }
                             PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
@@ -202,7 +204,7 @@ struct PhotoCardView: View {
         // Mock and signed-out sessions have no credentials: no AI call.
         guard KeychainService.hasCredentials else { return }
         let request = AIRequest(ocrText: text, details: details, draftTitle: draft.title, draftContent: draft.content)
-        if photoAIAllowed == nil {
+        if aiConsent == nil {
             pendingAI = request
         } else {
             await enrichWithAI(request)
@@ -210,10 +212,11 @@ struct PhotoCardView: View {
     }
 
     private func enrichWithAI(_ request: AIRequest) async {
+        guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { isAILoading = false }
         guard var response = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, photosAllowed: photoAIAllowed == true
+            imageData: imageData, ocrText: request.ocrText, consent: consent
         ), !Task.isCancelled else { return }   // saved meanwhile: the card gets the answer
         if !response.description.isEmpty {
             response.description = PhotoAI.joined(response.description, request.details)
@@ -241,7 +244,7 @@ struct PhotoCardView: View {
     private func save() {
         recognition?.cancel()
         draft?.kindPicked = userPickedKind
-        let unfinished = draft.flatMap { !showAILabel && (photoAIAllowed != false || !$0.textRead) ? $0 : nil }
+        let unfinished = draft.flatMap { !showAILabel && (aiConsent?.allowsPhotos != false || !$0.textRead) ? $0 : nil }
         appStore.addPhotoCard(
             title: title,
             content: content,
