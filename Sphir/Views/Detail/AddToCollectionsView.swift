@@ -39,6 +39,7 @@ struct AddToCollectionsView: View {
                                     .foregroundColor(SphirColor.taupe)
                             }
                             .padding(.vertical, 14).padding(.horizontal, 16)
+                            .contentShape(Rectangle())   // the empty middle of the row too
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("collectionChoice_\(collection.name)")
