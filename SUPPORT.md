@@ -45,10 +45,11 @@ finding people need internet.
 
 **What does Sphir send to the AI?**
 Sphir uses Claude, an AI by Anthropic, to suggest a title, description, type, and
-collection. For links it sends the page's address and text. For photos and
-screenshots it asks you first; if you choose text only, just the text found in
-the image is sent. The names of your collections are sent too. You can change
-your choice in **Settings**, under **Recognize photos with AI**.
+collection. The app asks you before the first time; if you choose **No AI**, nothing
+is sent. If you allow it, Sphir sends the address and text of your links, your photos
+and screenshots, and the names of your collections. In **Settings** you can turn off
+**Use AI to fill in cards**, or only **Send photos too** so just the text found in
+them is sent.
 
 **How does text recognition work?**
 When you add a screenshot or photo, Sphir reads its text on your iPhone, in
@@ -68,6 +69,15 @@ Yes, unless you change it. A **Private** collection is only for you, **Connectio
 can be seen by the people whose follow you approved, and **Public** by anyone. Each
 card also has its own private setting, on by default, that hides it even inside a
 public collection.
+
+**How do I report something or block someone?**
+On the person's profile, tap **•••** and choose **Report** or **Block**. You can also
+report a collection, or a card inside it, from its own **•••**. We review every report.
+Blocking means you stop following each other and no longer see each other in Sphir;
+they are not told. To undo it, open **Settings** > **Blocked accounts**.
+
+**I forgot my password.**
+Write to us from the email address of your account and we will help you get back in.
 
 **How do I delete a card or collection?**
 Tap **•••** on it, or long-press it, and choose **Delete**. Sphir asks for

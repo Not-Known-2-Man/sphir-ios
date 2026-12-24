@@ -1,6 +1,6 @@
 # Sphir — Privacy Policy
 
-_Last updated: [DATE]_
+_Last updated: December 24, 2026_
 
 Sphir is designed to be private by default. This policy explains what the app
 and the Sphir website do and do not do with your information.
@@ -13,13 +13,19 @@ advertising or tracking. An AI service helps fill in your cards; see "AI
 features" below.
 
 ## What we collect
-- **Account details:** your email address, your name, and your password. The
-  password is stored only as a one-way hash; we never store it in plain text.
+- **Account details:** your email address, your name, your username if you set
+  one, and your password. The password is stored only as a one-way hash; we never
+  store it in plain text.
 - **Your content:** the collections and cards you save (titles, descriptions,
   links, tags, prices, and cover image links).
 - **Images you add to cards:** when you add a photo, image or screenshot to a
   card in the iPhone app or on the Sphir website, that image is stored on
   Sphir's servers so the card can show it wherever you sign in.
+
+- **People:** who you follow, who follows you, the people you block, and the
+  reports you send us. The app never reads your phone's address book.
+
+The location stored inside a photo is never read or saved.
 
 We do not collect analytics, usage data, or advertising identifiers, and we do
 not track you across apps or websites.
@@ -29,12 +35,27 @@ Your account and cards are stored on Sphir's servers (hosted on Render) so they
 sync between the app and the website. This includes the photos, images and
 screenshots you add to cards. The iPhone app also keeps a copy on your device.
 
+## Who can see your content
+New cards and collections are private. You can open a collection to the followers
+you approved ("Connections") or to anyone ("Public"); a card with its own private
+setting stays hidden. Other people can find you by username and see your name, your
+username, your follower counts and the collections open to them. A public link shows
+the shared card or collection to anyone who has the link, with your first name and
+the initial of your last name.
+
+When you block someone, you stop following each other and no longer see each other in
+Sphir. When you report something, we keep a copy of its title, your reason and your
+comments so we can review it. The other person is not told.
+
 ## Network use
 - **Sync:** the app and the website talk to the Sphir server over HTTPS to sign
   you in and to save and load your collections and cards.
 - **Link previews:** when you add or share a link, the Sphir server requests
   that web page to build a preview (its title, description, and thumbnail
   image). Your account details are not sent to that website.
+- **On the website:** your browser asks Google for the text fonts and for the icons
+  of the sites you save, so Google receives the address of those sites, not your
+  cards.
 
 ## Camera and photos (iPhone app)
 - **Camera:** used only when you choose to take a photo for a card. Captured
@@ -49,11 +70,12 @@ in. It never uploads the rest of your photo library.
 
 ## AI features
 Sphir uses Claude, an AI service by Anthropic, to suggest a title, description,
-type and collection for your cards. To do that, Sphir sends Anthropic:
-- **Links:** the page's address and text, and the names of your collections.
-- **Photos and screenshots (iPhone app):** the image, only if you allow it. The
-  app asks the first time, and you can change your answer in Settings. If you do
-  not allow it, only the text found in the image is sent.
+type and collection for your cards. The iPhone app asks before it uses AI for the
+first time. If you choose "No AI", the app sends nothing to it, and you can change
+your answer in Settings at any time. When AI is on, Sphir sends Anthropic:
+- **Links:** the page's address and text.
+- **Photos and screenshots (iPhone app):** the image and the text found in it. In
+  Settings you can choose to send only the text.
 - **Screenshots on the website:** the text found in the image, not the image.
 
 The names of your collections are also sent with photos and text, so the AI can
@@ -67,7 +89,8 @@ or tracking in Sphir.
 
 ## Deleting your data
 You can delete cards and collections at any time in the app or on the website.
-To delete your account and all its data, contact us at the address below.
+To delete your account and all its data, open Settings in the iPhone app and tap
+**Delete Account**, or write to us at the address below.
 
 ## Children's privacy
 Sphir is not directed at children and we do not knowingly collect data from
