@@ -171,6 +171,17 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settingsFollowingRow")
+
+            Divider()
+                .background(SphirColor.border)
+
+            NavigationLink {
+                BlockedAccountsView()
+            } label: {
+                settingsNavRow(icon: "hand.raised.slash", title: "Blocked accounts")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsBlockedAccountsRow")
         }
         .background(card)
     }

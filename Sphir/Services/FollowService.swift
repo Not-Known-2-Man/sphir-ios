@@ -49,7 +49,7 @@ enum FollowService {
         charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
     )
 
-    private static func encodeUsername(_ username: String) -> String {
+    static func encodeUsername(_ username: String) -> String {
         username.addingPercentEncoding(withAllowedCharacters: usernamePathAllowed) ?? username
     }
 

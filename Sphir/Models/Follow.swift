@@ -146,6 +146,7 @@ struct UserProfile: Codable, Hashable {
 }
 
 struct PublicCard: Codable, Hashable {
+    let id: Int?
     let title: String
     let url: String?
     let image: String?
@@ -158,6 +159,7 @@ struct PublicCard: Codable, Hashable {
     let published: String?
 
     enum CodingKeys: String, CodingKey {
+        case id
         case title
         case url
         case image
