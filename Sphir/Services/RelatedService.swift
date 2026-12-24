@@ -159,7 +159,10 @@ final class RelatedCoordinator: ObservableObject {
     @Published private(set) var items: [RelatedItem] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isMutating = false
+    /// An add or remove the user asked for failed; shown as an alert.
     @Published var errorMessage: String?
+    /// The list could not be loaded; shown in the section, without interrupting.
+    @Published private(set) var loadError: String?
 
     private let fetchRelated: (RelatedKind, String) async throws -> [RelatedItem]
     private let addLink: (RelatedLinkRequest) async throws -> Void
@@ -188,10 +191,11 @@ final class RelatedCoordinator: ObservableObject {
 
         do {
             items = try await fetchRelated(kind, serverID)
+            loadError = nil
         } catch is CancellationError {
             // Superseded load (`.task(id:)` restarted): not an error to show.
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            loadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -206,6 +210,7 @@ final class RelatedCoordinator: ObservableObject {
                 RelatedLinkRequest(cardID: cardID, targetKind: targetKind, targetID: targetID)
             )
             items = try await fetchRelated(.card, cardID)
+            loadError = nil
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
