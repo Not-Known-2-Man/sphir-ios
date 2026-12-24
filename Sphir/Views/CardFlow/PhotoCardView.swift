@@ -3,7 +3,7 @@
 //  Sphir
 //
 //  Photos / Camera flow: pick a photo (or capture one), read its EXIF
-//  metadata (date, location, camera) and its text, auto-fill an editable card
+//  metadata (date, camera) and its text, auto-fill an editable card
 //  (with AI when possible), and save it to a collection.
 //
 

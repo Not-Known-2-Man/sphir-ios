@@ -32,7 +32,7 @@ enum PhotoAI {
     }
 
     /// Title and details of a photo card before any AI: the text found in the photo,
-    /// if any, followed by the photo's own data (date, place, camera).
+    /// if any, followed by the photo's own data (date, camera).
     static func photoDraft(ocrText: String, defaultTitle: String, metadata: String) -> (title: String, content: String) {
         let text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let firstLine = text.split(whereSeparator: \.isNewline).first else { return (defaultTitle, metadata) }
