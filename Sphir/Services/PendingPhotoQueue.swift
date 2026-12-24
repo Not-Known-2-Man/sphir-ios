@@ -44,7 +44,7 @@ final class PendingPhotoQueue {
         defaults: UserDefaults = .standard,
         photosAllowed: @escaping () -> Bool? = { UserDefaults.standard.object(forKey: PhotoAI.allowedKey) as? Bool },
         readText: @escaping (UIImage) async -> String = { await OCRService.recognizeText(in: $0) },
-        recognize: @escaping (Data) async throws -> ScreenshotAIResponse = { try await NetworkService.shared.cardFromImage($0) }
+        recognize: @escaping (Data) async throws -> ScreenshotAIResponse = { try await PhotoRecognizer.shared.answer($0) }
     ) {
         self.defaults = defaults
         self.photosAllowed = photosAllowed
@@ -70,7 +70,10 @@ final class PendingPhotoQueue {
         set { entries[id] = newValue }
     }
 
-    func removeAll() { entries = [:] }
+    func removeAll() {
+        entries = [:]
+        PhotoRecognizer.shared.forget()
+    }
 
     /// Counts a try that got no usable answer and gives up after `maxAttempts`.
     func countFailure(_ id: UUID) {
