@@ -92,17 +92,12 @@ private struct CardActionsModifier: ViewModifier {
     @State private var showCollections = false
     @State private var confirmDelete = false
 
-    /// Only a synced card of a signed-in user can join collections on the API.
-    private var canAddToCollections: Bool {
-        KeychainService.hasCredentials && card.serverID != nil
-    }
-
     @ViewBuilder
     private var items: some View {
         CardShareButton(card: card, coordinator: shareCoordinator)
         Button { showEdit = true } label: { Label("Edit", systemImage: "pencil") }
-        if canAddToCollections {
-            Button { showCollections = true } label: { Label("Add to collections", systemImage: "rectangle.stack.badge.plus") }
+        if KeychainService.hasCredentials {
+            Button { showCollections = true } label: { Label("Change collections", systemImage: "rectangle.stack.badge.plus") }
         }
         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
     }
@@ -131,16 +126,26 @@ private struct CardActionsModifier: ViewModifier {
     }
 }
 
-/// Collection actions: shares the /s/<token> link when signed in with a server id,
+/// Collection actions: delete, and share. It shares the /s/<token> link when signed in with a server id,
 /// otherwise falls back to sharing the collection as text.
 private struct CollectionActionsModifier: ViewModifier {
     let collection: Collection
 
     @EnvironmentObject private var appStore: AppStore
     @StateObject private var shareCoordinator = ShareCoordinator()
+    @State private var confirmDelete = false
 
     @ViewBuilder
     private var items: some View {
+        shareButton
+        // The default collection can't be deleted.
+        if !collection.isDefault {
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+
+    @ViewBuilder
+    private var shareButton: some View {
         if KeychainService.hasCredentials, let serverID = collection.serverID {
             Button {
                 Task { await shareCoordinator.share(kind: .collection, serverID: serverID) }
@@ -164,6 +169,12 @@ private struct CollectionActionsModifier: ViewModifier {
                     .accessibilityIdentifier("collectionActionsMenu")
             }
             .shareFlow(shareCoordinator)
+            .alert("Delete collection?", isPresented: $confirmDelete) {
+                Button("Delete", role: .destructive) { appStore.deleteCollection(id: collection.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("“\(collection.name)” will be removed. Its cards are kept. This can't be undone.")
+            }
     }
 }
 

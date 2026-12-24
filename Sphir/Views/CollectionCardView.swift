@@ -39,6 +39,7 @@ struct CollectionCardView: View {
                 .fill(SphirColor.cardBackground)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())   // clipping hides the rest of the image but does not stop its taps
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .stroke(SphirColor.border, lineWidth: 1)

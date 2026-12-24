@@ -278,6 +278,28 @@ final class RelatedServiceTests: XCTestCase {
         XCTAssertNil(coordinator.errorMessage)
     }
 
+    /// Opening a card or collection offline: said in the section, never as an alert.
+    @MainActor
+    func testFailedLoadShowsNoAlertAndClearsWhenItWorks() async {
+        var online = false
+        let coordinator = RelatedCoordinator(
+            fetchRelated: { _, _ in
+                if !online { throw NetworkError.transport(URLError(.notConnectedToInternet)) }
+                return []
+            },
+            addLink: { _ in },
+            removeLink: { _ in }
+        )
+
+        await coordinator.load(kind: .collection, serverID: "1")
+        XCTAssertNil(coordinator.errorMessage)
+        XCTAssertNotNil(coordinator.loadError)
+
+        online = true
+        await coordinator.load(kind: .collection, serverID: "1")
+        XCTAssertNil(coordinator.loadError)
+    }
+
     @MainActor
     func testCancelledLoadShowsNoErrorAndKeepsItems() async {
         let existing = RelatedItem(kind: .card, serverID: "2", title: "Existing")

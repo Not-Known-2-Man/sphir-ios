@@ -147,6 +147,7 @@ struct CardTileView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(SphirColor.border, lineWidth: 1)
         )
+        .contentShape(Rectangle())   // clipping hides the rest of the image but does not stop its taps
         .accessibilityElement(children: .combine)
     }
 
@@ -243,6 +244,7 @@ struct CardRowView: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
+        .contentShape(Rectangle())   // clipping hides the rest of the image but does not stop its taps
         .accessibilityElement(children: .combine)
     }
 

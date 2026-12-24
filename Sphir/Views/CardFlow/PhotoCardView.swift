@@ -214,7 +214,7 @@ struct PhotoCardView: View {
         defer { isAILoading = false }
         guard var response = await PhotoAI.answer(
             imageData: imageData, ocrText: request.ocrText, photosAllowed: photoAIAllowed == true
-        ) else { return }
+        ), !Task.isCancelled else { return }   // saved meanwhile: the card gets the answer
         if !response.description.isEmpty {
             response.description = PhotoAI.joined(response.description, request.details)
         }

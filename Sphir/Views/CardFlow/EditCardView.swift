@@ -13,6 +13,8 @@ struct EditCardView: View {
     @EnvironmentObject private var appStore: AppStore
     @Environment(\.dismiss) private var dismiss
 
+    /// The card as this screen opened it, to save only what the user changed.
+    @State private var original: Card
     @State private var title: String
     @State private var descriptionText: String
     @State private var content: String
@@ -32,6 +34,7 @@ struct EditCardView: View {
 
     init(card: Card) {
         self.card = card
+        _original = State(initialValue: card)
         _title = State(initialValue: card.title)
         _descriptionText = State(initialValue: card.description)
         _content = State(initialValue: card.content)
@@ -174,7 +177,7 @@ struct EditCardView: View {
 
     private func save() {
         guard !isSaving else { return }
-        var updated = card
+        var updated = original
         updated.title = title
         updated.description = descriptionText
         updated.content = content
@@ -193,7 +196,7 @@ struct EditCardView: View {
                 do {
                     updated.imageURL = try await uploadImage(newImage)
                     updated.imageData = nil
-                    appStore.updateCard(updated, imageChange: .replaced)
+                    appStore.updateCard(updated, from: original, imageChange: .replaced)
                     dismiss()
                 } catch {
                     imageError = "Couldn't upload the image, so nothing was saved. Check your connection and try again, or tap Keep current."
@@ -203,10 +206,10 @@ struct EditCardView: View {
         } else if removesImage {
             updated.imageURL = nil
             updated.imageData = nil
-            appStore.updateCard(updated, imageChange: .removed)
+            appStore.updateCard(updated, from: original, imageChange: .removed)
             dismiss()
         } else {
-            appStore.updateCard(updated)
+            appStore.updateCard(updated, from: original)
             dismiss()
         }
     }

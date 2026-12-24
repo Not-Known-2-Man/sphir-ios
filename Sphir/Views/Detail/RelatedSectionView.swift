@@ -50,7 +50,7 @@ struct RelatedSectionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
             } else if coordinator.items.isEmpty {
-                Text(emptyMessage)
+                (coordinator.loadError.map { Text($0) } ?? Text(emptyMessage))
                     .font(SphirFont.body(14))
                     .foregroundColor(SphirColor.mutedText.opacity(0.8))
             } else {

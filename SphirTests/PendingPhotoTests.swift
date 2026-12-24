@@ -220,9 +220,31 @@ struct PendingPhotoTests {
             if answerFails { throw NetworkError.server(status: 500, body: nil) }
         }
         let id = await saveOfflineThenSync()
-        #expect(await waitUntil { fake.updates.count == (answerFails ? 3 : 4) })
-        #expect(fake.updates.map(\.title) == (answerFails ? [] : ["Handheld console"]) + ["Edit 1", "Edit 2", "Edit 3"])
+        #expect(await waitUntil { fake.updates.count == (answerFails ? 2 : 3) })
+        #expect(fake.updates.map(\.title) == (answerFails ? [] : ["Handheld console"]) + ["Edit 2", "Edit 3"])
         #expect(saved(id)?.title == "Edit 3")
+    }
+
+    /// The edit screen keeps the values from when it opened: only what the user changed counts.
+    @Test(arguments: [false, true])
+    func anEditorOpenedBeforeTheAnswerDoesNotUndoIt(savedAfterTheAnswer: Bool) async throws {
+        var opened: Card?
+        func saveTags() {
+            guard let opened else { return }
+            var edited = opened
+            edited.tags = ["mine"]
+            store.updateCard(edited, from: opened)
+        }
+        fake.duringAnswer = { [store] in opened = store.cards.first }
+        if !savedAfterTheAnswer { fake.duringUpdate = { saveTags() } }
+        let id = await saveOfflineThenSync()
+        if savedAfterTheAnswer { saveTags() }
+        #expect(await waitUntil { fake.updates.count == 2 })
+        #expect(fake.updates.map(\.title) == ["Handheld console", "Handheld console"])
+        #expect(fake.updates.last?.content == "A white console.\n\nCamera: iPhone")
+        #expect(saved(id)?.title == "Handheld console")
+        #expect(saved(id)?.contentKind == .tool)
+        #expect(saved(id)?.tags == ["mine"])
     }
 
     @Test func anEditIsStillSentWhenSavingTheAnswerFails() async {
@@ -233,7 +255,7 @@ struct PendingPhotoTests {
             throw NetworkError.server(status: 500, body: nil)
         }
         let id = await saveOfflineThenSync()
-        #expect(await waitUntil { fake.updates.contains { $0.title == "Edited" && $0.content == "Camera: iPhone" } })
+        #expect(await waitUntil { fake.updates.contains { $0.title == "Edited" && $0.content == "A white console.\n\nCamera: iPhone" } })
         #expect(saved(id)?.title == "Edited")
     }
 
@@ -257,11 +279,14 @@ struct PendingPhotoTests {
 
     @Test func aFailedUpdateIsRetriedOnTheNextSync() async {
         fake.updateFails = true
+        fake.list = { try JSONDecoder().decode([BusinessDTO].self, from: Data(#"[{"id":"C1","title":"Photo"}]"#.utf8)) }
         let id = await saveOfflineThenSync()
-        #expect(saved(id)?.title == "Photo")
+        #expect(fake.updates.isEmpty)
         fake.updateFails = false
         await sync()
         #expect(saved(id)?.title == "Handheld console")
+        #expect(fake.updates.map(\.title) == ["Handheld console"])
+        #expect(fake.asked == 1)
     }
 
     /// Closing the form always syncs, so a list requested before the save can arrive after it.
@@ -319,19 +344,14 @@ struct PendingPhotoTests {
         #expect(saved(id)?.contentKind == nil)
     }
 
-    @Test func anUpdateTheServerKeepsRejectingStopsAfterThreeTries() async {
-        fake.updateFails = true
-        _ = await saveOfflineThenSync()
+    @Test(arguments: [NetworkError.server(status: 500, body: nil), .transport(URLError(.timedOut)),
+                      .transport(URLError(.networkConnectionLost))])
+    func aFailedUpdateNeverSendsThePhotoAgain(error: NetworkError) async {
+        fake.updateError = error
+        let id = await saveOfflineThenSync()
         for _ in 0..<4 { await sync() }
-        #expect(fake.asked == 3)
-    }
-
-    @Test(arguments: [URLError.Code.timedOut, .networkConnectionLost])
-    func aLostConnectionWhileSavingTheAnswerStopsAfterThreeTries(code: URLError.Code) async {
-        fake.updateError = NetworkError.transport(URLError(code))
-        _ = await saveOfflineThenSync()
-        for _ in 0..<4 { await sync() }
-        #expect(fake.asked == 3)
+        #expect(fake.asked == 1)
+        #expect(saved(id)?.title == "Handheld console")
     }
 
     @Test func aPhotoTheAICannotReadIsTriedThreeTimes() async {

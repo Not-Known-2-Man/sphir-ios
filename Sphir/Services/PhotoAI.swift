@@ -19,7 +19,7 @@ enum PhotoAI {
         imageData: Data?,
         ocrText: String,
         photosAllowed: Bool,
-        fromImage: (Data) async throws -> ScreenshotAIResponse = { try await NetworkService.shared.cardFromImage($0) },
+        fromImage: (Data) async throws -> ScreenshotAIResponse = { try await PhotoRecognizer.shared.answer($0) },
         fromText: (String) async throws -> ScreenshotAIResponse = { try await NetworkService.shared.cardFromText(text: $0) }
     ) async -> ScreenshotAIResponse? {
         if photosAllowed, let imageData, let jpeg = ImageCompression.jpegForUpload(imageData),
@@ -43,6 +43,36 @@ enum PhotoAI {
     static func joined(_ parts: String...) -> String {
         parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
+}
+
+/// Sends each photo to the AI once. The form and the card saved from it both ask: when
+/// the user saves before the answer arrives, the card gets the answer the form asked for.
+@MainActor
+final class PhotoRecognizer {
+    static let shared = PhotoRecognizer { try await NetworkService.shared.cardFromImage($0) }
+
+    private let send: (Data) async throws -> ScreenshotAIResponse
+    /// The last photo, while its answer is on its way or useful.
+    private var last: (jpeg: Data, answer: Task<ScreenshotAIResponse, Error>)?
+
+    init(send: @escaping (Data) async throws -> ScreenshotAIResponse) { self.send = send }
+
+    /// A caller that stops waiting does not cancel the request.
+    func answer(_ jpeg: Data) async throws -> ScreenshotAIResponse {
+        if let last, last.jpeg == jpeg { return try await last.answer.value }
+        let answer = Task {
+            var isUseful = false
+            defer { if !isUseful, last?.jpeg == jpeg { last = nil } }
+            let response = try await send(jpeg)
+            isUseful = response.ai
+            return response
+        }
+        last = (jpeg, answer)
+        return try await answer.value
+    }
+
+    /// Another account must not get this one's answer.
+    func forget() { last = nil }
 }
 
 // Lives here, not in NetworkService.swift: that file is also compiled into SphirShare.

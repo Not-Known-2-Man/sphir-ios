@@ -320,6 +320,14 @@ enum FolderSelection {
         return out
     }
 
+    /// The chosen collections, primary first: the current one while it is still
+    /// chosen, else the first in collection order.
+    static func ordered(_ selected: Set<UUID>, primary: UUID?, order: [UUID]) -> [UUID] {
+        let ids = order.filter(selected.contains)
+        guard let primary, ids.contains(primary) else { return ids }
+        return [primary] + ids.filter { $0 != primary }
+    }
+
     /// Adds or removes an extra collection; the primary is never an extra.
     static func toggle(_ id: String, primary: String, extras: Set<String>) -> Set<String> {
         var next = extras
