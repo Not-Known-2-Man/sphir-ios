@@ -28,7 +28,7 @@ struct ScreenshotCardView: View {
     @State private var draft: PendingPhoto?
     /// Waiting for the user to answer the AI question.
     @State private var pendingAI: AIRequest?
-    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
+    @AppStorage(AIConsent.key, store: AIConsent.store) private var aiConsent: AIConsent?
     @State private var noTextFound = false
     @State private var showPicker = false
     @State private var showSuccess = false
@@ -72,10 +72,12 @@ struct ScreenshotCardView: View {
                                         .foregroundColor(SphirColor.mutedText)
                                 }
                                 if let pendingAI {
-                                    PhotoAIConsentCard { allowed in
-                                        photoAIAllowed = allowed
+                                    AIConsentCard { consent in
+                                        aiConsent = consent
                                         self.pendingAI = nil
-                                        Task { await enrichWithAI(pendingAI) }
+                                        if consent.allowsAI {
+                                            Task { await enrichWithAI(pendingAI) }
+                                        }
                                     }
                                 }
                                 PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
@@ -184,7 +186,7 @@ struct ScreenshotCardView: View {
             // Mock and signed-out sessions have no credentials: no AI call.
             guard aiRequestID == requestID, KeychainService.hasCredentials else { return }
             let request = AIRequest(id: requestID, ocrText: text, ocrTitle: ocrTitle)
-            if photoAIAllowed == nil {
+            if aiConsent == nil {
                 pendingAI = request
             } else {
                 await enrichWithAI(request)
@@ -199,10 +201,11 @@ struct ScreenshotCardView: View {
     }
 
     private func enrichWithAI(_ request: AIRequest) async {
+        guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { if aiRequestID == request.id { isAILoading = false } }
         let response = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, photosAllowed: photoAIAllowed == true
+            imageData: imageData, ocrText: request.ocrText, consent: consent
         )
         // No answer keeps the OCR result; another screenshot picked meanwhile makes it stale.
         guard let response, aiRequestID == request.id else { return }
@@ -234,7 +237,7 @@ struct ScreenshotCardView: View {
             imageData: imageData,
             collectionID: selectedCollectionID,
             contentKind: contentKind,
-            pending: showAILabel || photoAIAllowed == false ? nil : draft
+            pending: showAILabel || aiConsent?.allowsPhotos == false ? nil : draft
         )
         showSuccess = true
     }

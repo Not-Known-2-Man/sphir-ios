@@ -205,20 +205,22 @@ final class NetworkService {
 
 extension NetworkService {
     /// GET /api/v1/preview?url=… (S8). Usable from the app and SphirShare.
-    func preview(url: String) async throws -> LinkPreview {
-        try await request("/api/v1/preview", query: ["url": url])
+    func preview(url: String, ai: Bool) async throws -> LinkPreview {
+        var query = ["url": url]
+        if !ai { query["ai"] = "false" }
+        return try await request("/api/v1/preview", query: query)
     }
 
     /// POST /api/v1/preview {url, html} with the page Safari already loaded.
     /// Without HTML, or when the POST is rejected (older API without POST,
     /// body too large, …), uses GET. 401 and network errors are not retried.
-    func preview(url: String, html: String?) async throws -> LinkPreview {
-        guard let html, !html.isEmpty else { return try await preview(url: url) }
+    func preview(url: String, html: String?, ai: Bool) async throws -> LinkPreview {
+        guard let html, !html.isEmpty else { return try await preview(url: url, ai: ai) }
         do {
             return try await request("/api/v1/preview", method: .post,
-                                     body: PreviewHTMLRequest(url: url, html: html))
+                                     body: PreviewHTMLRequest(url: url, html: html, ai: ai ? nil : false))
         } catch NetworkError.server {
-            return try await preview(url: url)
+            return try await preview(url: url, ai: ai)
         }
     }
 }
@@ -226,4 +228,5 @@ extension NetworkService {
 private struct PreviewHTMLRequest: Encodable {
     let url: String
     let html: String
+    let ai: Bool?
 }

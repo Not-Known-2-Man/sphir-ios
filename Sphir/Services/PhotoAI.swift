@@ -10,19 +10,16 @@
 import SwiftUI
 
 enum PhotoAI {
-    /// UserDefaults Bool: missing until the user answers, cleared when the session ends
-    /// so another account on the same iPhone is asked again.
-    nonisolated static let allowedKey = "photoAI.allowed"
-
     /// The AI's answer, or nil when there is nothing to send or no answer arrived.
     static func answer(
         imageData: Data?,
         ocrText: String,
-        photosAllowed: Bool,
+        consent: AIConsent,
         fromImage: (Data) async throws -> ScreenshotAIResponse = { try await PhotoRecognizer.shared.answer($0) },
         fromText: (String) async throws -> ScreenshotAIResponse = { try await NetworkService.shared.cardFromText(text: $0) }
     ) async -> ScreenshotAIResponse? {
-        if photosAllowed, let imageData, let jpeg = ImageCompression.jpegForUpload(imageData),
+        guard consent.allowsAI else { return nil }
+        if consent.allowsPhotos, let imageData, let jpeg = ImageCompression.jpegForUpload(imageData),
            let response = try? await fromImage(jpeg), response.ai {
             return response
         }
@@ -89,45 +86,6 @@ extension NetworkService {
 
 private struct CardFromImageRequest: Encodable {
     let data: String
-}
-
-/// Asks once, inside the form, before any photo is sent to the AI.
-struct PhotoAIConsentCard: View {
-    let onAnswer: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Let AI recognize your photos?", systemImage: "sparkles")
-                .font(SphirFont.body(15, weight: .semibold))
-                .foregroundColor(SphirColor.textPrimary)
-            Text("Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings.")
-                .font(SphirFont.body(13))
-                .foregroundColor(SphirColor.mutedText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                button("Text only", filled: false) { onAnswer(false) }
-                    .accessibilityIdentifier("photoAITextOnly")
-                button("Allow photos", filled: true) { onAnswer(true) }
-                    .accessibilityIdentifier("photoAIAllow")
-            }
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(SphirColor.cardBackground))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SphirColor.border, lineWidth: 1))
-    }
-
-    private func button(_ title: LocalizedStringKey, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(SphirFont.body(14, weight: .semibold))
-                .foregroundColor(filled ? .white : SphirColor.taupe)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 20).fill(filled ? SphirColor.taupe : SphirColor.cardBackground))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SphirColor.taupe, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 /// "Sphir AI is reading..." while waiting, then "Filled by AI".

@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var showingDeleteAccountSheet = false
     @State private var showingSignOutConfirmation = false
     @State private var showingSetUsernameSheet = false
-    @AppStorage(PhotoAI.allowedKey) private var photoAIAllowed: Bool?
+    @AppStorage(AIConsent.key, store: AIConsent.store) private var aiConsent: AIConsent?
 
     private var unsyncedCount: Int { session.isMockSession ? 0 : store.unsyncedItemCount }
 
@@ -210,15 +210,35 @@ struct SettingsView: View {
     // MARK: - Photo AI
 
     private var photoAISection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { photoAIAllowed == true }, set: { photoAIAllowed = $0 })) {
-                Label("Recognize photos with AI", systemImage: "sparkles")
+        let aiOn = aiConsent?.allowsAI == true
+        return VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { aiOn }, set: { aiConsent = $0 ? .all : .off })) {
+                Label("Use AI to fill in cards", systemImage: "sparkles")
                     .font(SphirFont.body(15, weight: .semibold))
                     .foregroundColor(SphirColor.textPrimary)
             }
             .tint(SphirColor.taupe)
-            .accessibilityIdentifier("photoAIToggle")
-            Text("On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too.")
+            .accessibilityIdentifier("aiToggle")
+
+            if aiOn {
+                Divider()
+                    .background(SphirColor.border)
+
+                Toggle(isOn: Binding(
+                    get: { aiConsent == .all },
+                    set: { aiConsent = $0 ? .all : .textOnly }
+                )) {
+                    Text("Send photos too")
+                        .font(SphirFont.body(14, weight: .medium))
+                        .foregroundColor(SphirColor.textPrimary)
+                }
+                .tint(SphirColor.taupe)
+                .accessibilityIdentifier("photoAIToggle")
+            }
+
+            Text(aiOn
+                 ? "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+                 : "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone.")
                 .font(SphirFont.body(12))
                 .foregroundColor(SphirColor.mutedText)
                 .fixedSize(horizontal: false, vertical: true)

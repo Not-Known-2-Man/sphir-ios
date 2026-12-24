@@ -2439,104 +2439,138 @@
         }
       }
     },
-    "Let AI recognize your photos?": {
+    "Let AI fill in your cards?": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Let AI recognize your photos?"
+            "value": "Let AI fill in your cards?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Permitir que la IA reconozca tus fotos?"
+            "value": "¿Dejar que la IA complete tus tarjetas?"
           }
         }
       }
     },
-    "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings.": {
+    "Sphir can send the links you save and their page text, your photos and the text in them to Claude, an AI made by Anthropic, to suggest a title, a description and a collection. The names of your collections are sent too. Your name and email are not. You can change this in Settings.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sphir sends the photo to Claude, an AI made by Anthropic, to fill in the card. If you choose text only, just the text found in the photo is sent. The names of your collections are sent too, to suggest one. You can change this in Settings."
+            "value": "Sphir can send the links you save and their page text, your photos and the text in them to Claude, an AI made by Anthropic, to suggest a title, a description and a collection. The names of your collections are sent too. Your name and email are not. You can change this in Settings."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sphir envía la foto a Claude, una IA de Anthropic, para completar la tarjeta. Si eliges solo texto, se envía únicamente el texto encontrado en la foto. También se envían los nombres de tus colecciones, para sugerir una. Puedes cambiarlo en Ajustes."
+            "value": "Sphir puede enviar los enlaces que guardas y el texto de su página, tus fotos y el texto que contienen a Claude, una IA de Anthropic, para sugerir un título, una descripción y una colección. También se envían los nombres de tus colecciones. Tu nombre y correo no. Puedes cambiarlo en Ajustes."
           }
         }
       }
     },
-    "Text only": {
+    "No AI": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Text only"
+            "value": "No AI"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo texto"
+            "value": "Sin IA"
           }
         }
       }
     },
-    "Allow photos": {
+    "Allow": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allow photos"
+            "value": "Allow"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permitir fotos"
+            "value": "Permitir"
           }
         }
       }
     },
-    "Recognize photos with AI": {
+    "Use AI to fill in cards": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recognize photos with AI"
+            "value": "Use AI to fill in cards"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reconocer fotos con IA"
+            "value": "Usar IA para completar tarjetas"
           }
         }
       }
     },
-    "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too.": {
+    "Send photos too": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On: your photos are sent to Claude, by Anthropic, to fill in the card. Off: only the text found in them is sent. The names of your collections are sent too."
+            "value": "Send photos too"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activado: tus fotos se envían a Claude, de Anthropic, para completar la tarjeta. Desactivado: solo se envía el texto encontrado en ellas. También se envían los nombres de tus colecciones."
+            "value": "Enviar también las fotos"
+          }
+        }
+      }
+    },
+    "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los enlaces, el texto de su página y el texto de tus fotos se envían a Claude, de Anthropic, para completar la tarjeta. También se envían los nombres de tus colecciones."
+          }
+        }
+      }
+    },
+    "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se envía nada a la IA. Las tarjetas conservan los datos propios de la página y el texto leído en tu iPhone."
           }
         }
       }

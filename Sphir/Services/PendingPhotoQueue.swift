@@ -42,7 +42,7 @@ final class PendingPhotoQueue {
 
     init(
         defaults: UserDefaults = .standard,
-        photosAllowed: @escaping () -> Bool? = { UserDefaults.standard.object(forKey: PhotoAI.allowedKey) as? Bool },
+        photosAllowed: @escaping () -> Bool? = { AIConsent.current()?.allowsPhotos },
         readText: @escaping (UIImage) async -> String = { await OCRService.recognizeText(in: $0) },
         recognize: @escaping (Data) async throws -> ScreenshotAIResponse = { try await PhotoRecognizer.shared.answer($0) }
     ) {

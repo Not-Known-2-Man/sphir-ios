@@ -41,6 +41,12 @@ final class ClipFlowModel: ObservableObject {
     @Published var alreadyOnSphir: AlreadyOnSphir?
     /// The AI filled the card; the user can still edit it (S6).
     @Published var aiFilled = false
+    /// Asking once before any link/photo goes to the AI.
+    @Published var asksAIConsent = false
+    /// The draft as the page filled it: what differs from it is the user's edit.
+    private var pageDraft: ClipDraft?
+    /// Re-fetching the preview with AI after the user allowed it.
+    @Published var isAILoading = false
     /// Price field shown: the card came with a price or the AI filled it.
     @Published var showsPrice = false
     /// A clip opened from My clips was saved to collections or deleted: the screen closes.
@@ -63,6 +69,8 @@ final class ClipFlowModel: ObservableObject {
     private let uploadImage: @MainActor (Data) async throws -> String
     /// POST /api/v1/businesses. Tests pass a fake.
     private let createCardRequest: @MainActor (BusinessRequest) async throws -> BusinessDTO
+    private let consentStore: UserDefaults
+    private let previewRequest: @MainActor (String, String?, Bool) async throws -> LinkPreview
     /// True inside the main app (light background, local-store queue).
     let inApp: Bool
     private var signedIn: Bool
@@ -80,7 +88,11 @@ final class ClipFlowModel: ObservableObject {
          createCardRequest: @escaping @MainActor (BusinessRequest) async throws -> BusinessDTO = { try await CardAPIService.createCard($0) },
          promoting: Card? = nil,
          promoteClip: (@MainActor (Card, Bool, [String]) async -> Bool)? = nil,
-         deleteClip: (@MainActor () async -> Void)? = nil) {
+         deleteClip: (@MainActor () async -> Void)? = nil,
+         consentStore: UserDefaults = AIConsent.store,
+         previewRequest: @escaping @MainActor (String, String?, Bool) async throws -> LinkPreview = { url, html, ai in
+             try await NetworkService.shared.preview(url: url, html: html, ai: ai)
+         }) {
         self.promoting = promoting
         self.promoteClip = promoteClip
         self.deleteClipAction = deleteClip
@@ -88,6 +100,8 @@ final class ClipFlowModel: ObservableObject {
         self.signedIn = signedIn
         self.uploadImage = uploadImage
         self.createCardRequest = createCardRequest
+        self.consentStore = consentStore
+        self.previewRequest = previewRequest
         self.content = content
         self.sharedCollections = sharedCollections
         self.inApp = inApp
@@ -182,8 +196,9 @@ final class ClipFlowModel: ObservableObject {
         }
         let url = content.urlString ?? ""
         if !signedIn { banner = ClipSavePath.signInMessage }
+        let consent = AIConsent.current(in: consentStore)
 
-        async let previewResult = loadPreview(url: url)
+        async let previewResult = loadPreview(url: url, ai: consent?.allowsAI == true)
         async let folderResult = loadCollections()
         let (preview, folders) = await (previewResult, folderResult)
 
@@ -195,6 +210,10 @@ final class ClipFlowModel: ObservableObject {
             alreadyOnSphir = preview.alreadyOnSphir
             aiFilled = preview.ai
             showsPrice = !draft.price.isEmpty || preview.ai
+            if consent == nil, signedIn {
+                pageDraft = draft
+                asksAIConsent = true
+            }
         } else {
             let meta = await MetadataService.fetch(urlString: url)
             draft = ClipDraft(fallbackURL: url, title: meta?.title ?? "", description: meta?.description ?? "",
@@ -204,10 +223,26 @@ final class ClipFlowModel: ObservableObject {
         phase = .preview
     }
 
-    private func loadPreview(url: String) async -> LinkPreview? {
+    func answerAIConsent(_ consent: AIConsent) async {
+        consentStore.set(consent.rawValue, forKey: AIConsent.key)
+        asksAIConsent = false
+        guard consent.allowsAI, phase == .preview, let pageDraft else { return }
+        let url = content.urlString ?? ""
+        guard !url.isEmpty else { return }
+        isAILoading = true
+        defer { isAILoading = false }
+        guard let preview = await loadPreview(url: url, ai: true), phase == .preview else { return }
+        let aiDraft = ClipDraft(preview: preview, fallbackURL: url)
+        draft.fill(from: aiDraft, original: pageDraft, keepingImage: hasPickedImage)
+        alreadyOnSphir = preview.alreadyOnSphir
+        aiFilled = preview.ai
+        showsPrice = showsPrice || !draft.price.isEmpty || preview.ai
+    }
+
+    private func loadPreview(url: String, ai: Bool) async -> LinkPreview? {
         guard signedIn, !url.isEmpty else { return nil }
         do {
-            return try await NetworkService.shared.preview(url: url, html: content.pageHTML)
+            return try await previewRequest(url, content.pageHTML, ai)
         } catch {
             noteIfUnauthorized(error)
             return nil
@@ -572,12 +607,29 @@ private struct PreviewCardView: View {
             CoverView(urlString: model.draft.imageURL, data: model.coverData, type: model.draft.type)
                 .overlay(alignment: .bottomTrailing) { imageButton }
 
+            if model.asksAIConsent {
+                AIConsentCard { consent in
+                    Task { await model.answerAIConsent(consent) }
+                }
+            }
+
             HStack {
                 Text(model.draft.typeLabel)
                     .accessibilityIdentifier("clipTypeLabel")
                     .font(ShareFont.body(11, weight: .bold)).tracking(1.2)
                     .foregroundColor(ShareColor.taupe)
-                if model.aiFilled {
+                if model.isAILoading {
+                    Spacer()
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(ShareColor.taupe)
+                        Text("Sphir AI is reading...")
+                            .font(ShareFont.body(11, weight: .medium))
+                            .foregroundColor(ShareColor.mutedText)
+                    }
+                    .accessibilityIdentifier("clipAiLoading")
+                } else if model.aiFilled {
                     Spacer()
                     Label("Filled by AI · edit anything", systemImage: "sparkles")
                         .accessibilityIdentifier("clipAiFilled")
