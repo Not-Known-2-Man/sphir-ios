@@ -303,6 +303,32 @@ struct AIConsentTests {
 
     // MARK: - AuthSession shared store clearing
 
+    /// A rejected session is not a sign-out: the same account signs in again and is not asked twice.
+    @Test func expiredSessionKeepsTheAnswerForTheSameAccountOnly() async throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let (shared, sharedCleanup) = try makeDefaults()
+        defer { sharedCleanup() }
+        shared.set(AIConsent.textOnly.rawValue, forKey: AIConsent.key)
+        let session = AuthSession(
+            isLoggedIn: true, userEmail: "a@example.com", isMock: false,
+            wipeLocalData: {}, clearKeychain: {},
+            signInRequest: { email, _ in SignInResponse(token: "t", uid: email, client: nil, firstName: nil, lastName: nil) },
+            saveCredentials: { _ in },
+            meRequest: { throw Offline() },
+            defaults: defaults, sharedDefaults: shared
+        )
+
+        session.handleUnauthorized()
+        #expect(!session.isLoggedIn)
+        try await session.signIn(email: "a@example.com", password: "x")
+        #expect(AIConsent.current(in: shared) == .textOnly)
+
+        session.handleUnauthorized()
+        try await session.signIn(email: "b@example.com", password: "x")
+        #expect(AIConsent.current(in: shared) == nil)
+    }
+
     @Test func authSessionClearsSharedConsentOnSignOutAndAccountSwitch() async throws {
         let (defaults, cleanup) = try makeDefaults()
         defer { cleanup() }

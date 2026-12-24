@@ -2558,6 +2558,23 @@
         }
       }
     },
+    "Links, their page text, your photos and the text in them are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links, their page text, your photos and the text in them are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los enlaces, el texto de su página, tus fotos y el texto que contienen se envían a Claude, de Anthropic, para completar la tarjeta. También se envían los nombres de tus colecciones."
+          }
+        }
+      }
+    },
     "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone.": {
       "extractionState": "manual",
       "localizations": {

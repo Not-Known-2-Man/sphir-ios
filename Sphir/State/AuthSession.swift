@@ -326,12 +326,13 @@ final class AuthSession: ObservableObject {
         username = nil
         if clearCredentials {
             clearKeychain()
+            // The next account on this iPhone answers the AI question itself. After a 401
+            // the answer stays: signIn removes it if another account signs in.
+            sharedDefaults.removeObject(forKey: AIConsent.key)
         }
         defaults.removeObject(forKey: nameKey)
         defaults.removeObject(forKey: emailKey)
         defaults.removeObject(forKey: usernameKey)
-        // The next account on this iPhone answers the AI question itself.
-        sharedDefaults.removeObject(forKey: AIConsent.key)
     }
 
     private func cacheProfile() {

@@ -212,7 +212,8 @@ struct SettingsView: View {
     private var photoAISection: some View {
         let aiOn = aiConsent?.allowsAI == true
         return VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { aiOn }, set: { aiConsent = $0 ? .all : .off })) {
+            // Turning AI on never turns photos on: they have their own switch below.
+            Toggle(isOn: Binding(get: { aiOn }, set: { aiConsent = $0 ? .textOnly : .off })) {
                 Label("Use AI to fill in cards", systemImage: "sparkles")
                     .font(SphirFont.body(15, weight: .semibold))
                     .foregroundColor(SphirColor.textPrimary)
@@ -236,15 +237,21 @@ struct SettingsView: View {
                 .accessibilityIdentifier("photoAIToggle")
             }
 
-            Text(aiOn
-                 ? "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
-                 : "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone.")
+            Text(aiFooter)
                 .font(SphirFont.body(12))
                 .foregroundColor(SphirColor.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .background(card)
+    }
+
+    private var aiFooter: LocalizedStringKey {
+        switch aiConsent {
+        case .all: "Links, their page text, your photos and the text in them are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+        case .textOnly: "Links, their page text and the text in your photos are sent to Claude, by Anthropic, to fill in the card. The names of your collections are sent too."
+        case .off, nil: "Nothing is sent to AI. Cards keep the page's own data and the text read on your iPhone."
+        }
     }
 
     // MARK: - Sync status
