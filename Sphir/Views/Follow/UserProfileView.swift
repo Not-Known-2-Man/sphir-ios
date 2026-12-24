@@ -37,7 +37,7 @@ struct UserProfileView: View {
                 dismiss()
             }) {
                 if canModerateProfile, let profile {
-                    Menu {
+                    TopBarMenu {
                         Button {
                             reportTarget = .profile(username: profile.username)
                         } label: {
@@ -51,11 +51,8 @@ struct UserProfileView: View {
                             Label("Block", systemImage: "hand.raised.slash")
                         }
                         .accessibilityIdentifier("profileBlockButton")
-                    } label: {
-                        TopBarMenuLabel()
                     }
                     .accessibilityIdentifier("profileMoreMenu")
-                    .accessibilityLabel("More options")
                 }
             }
 
@@ -415,7 +412,7 @@ struct PublicCollectionDetailView: View {
                 dismiss()
             }) {
                 if canReport {
-                    Menu {
+                    TopBarMenu {
                         Button {
                             reportTarget = .collection(
                                 username: username,
@@ -426,11 +423,8 @@ struct PublicCollectionDetailView: View {
                             Label("Report collection", systemImage: "flag")
                         }
                         .accessibilityIdentifier("collectionReportButton")
-                    } label: {
-                        TopBarMenuLabel()
                     }
                     .accessibilityIdentifier("collectionMoreMenu")
-                    .accessibilityLabel("More options")
                 }
             }
 
@@ -523,14 +517,20 @@ struct PublicCollectionDetailView: View {
 }
 
 /// "•••" of a top bar: a full-size touch target that does not make the bar taller.
-private struct TopBarMenuLabel: View {
+private struct TopBarMenu<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
     var body: some View {
-        Image(systemName: "ellipsis")
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundColor(SphirColor.taupe)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .padding(.vertical, -12)
+        Menu(content: items) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(SphirColor.taupe)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options")
+        // Outside the menu: inside its label it would also shrink the touch area.
+        .padding(.vertical, -12)
     }
 }
 
