@@ -10,10 +10,21 @@ import SwiftUI
 struct BlockedAccountsView: View {
     @Environment(\.dismiss) private var dismiss
 
+    enum Content: Equatable { case loading, failed(String), empty, list }
+
     @State private var blocked: [UserSummary] = []
-    @State private var isLoading = false
+    @State private var hasLoaded = false
+    @State private var loadError: String?
     @State private var mutatingUsername: String?
     @State private var errorMessage: String?
+    @State private var reportTarget: ReportTarget?
+
+    /// "No blocked accounts" is only true after a load that worked.
+    static func content(isEmpty: Bool, hasLoaded: Bool, loadError: String?) -> Content {
+        guard isEmpty else { return .list }
+        if let loadError { return .failed(loadError) }
+        return hasLoaded ? .empty : .loading
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,11 +32,27 @@ struct BlockedAccountsView: View {
                 dismiss()
             }
 
-            if isLoading && blocked.isEmpty {
+            switch Self.content(isEmpty: blocked.isEmpty, hasLoaded: hasLoaded, loadError: loadError) {
+            case .loading:
                 Spacer()
                 ProgressView()
                 Spacer()
-            } else if blocked.isEmpty {
+            case .failed(let message):
+                Spacer()
+                EmptyStateView(
+                    icon: "exclamationmark.triangle",
+                    title: "Couldn't load blocked accounts",
+                    message: "\(message)"
+                )
+                Button("Try again") {
+                    Task { await load() }
+                }
+                .font(SphirFont.body(15, weight: .semibold))
+                .foregroundColor(SphirColor.taupe)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("blockedAccountsRetryButton")
+                Spacer()
+            case .empty:
                 Spacer()
                 EmptyStateView(
                     icon: "hand.raised.slash",
@@ -33,7 +60,7 @@ struct BlockedAccountsView: View {
                     message: "Accounts you block will appear here."
                 )
                 Spacer()
-            } else {
+            case .list:
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(blocked) { user in
@@ -56,6 +83,20 @@ struct BlockedAccountsView: View {
                                 }
 
                                 Spacer()
+
+                                Button {
+                                    reportTarget = .profile(username: user.username)
+                                } label: {
+                                    Image(systemName: "flag")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(SphirColor.mutedText)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.vertical, -8)
+                                .accessibilityLabel("Report")
+                                .accessibilityIdentifier("blockedReportButton")
 
                                 Button {
                                     Task { await unblock(user) }
@@ -90,6 +131,9 @@ struct BlockedAccountsView: View {
         .task {
             await load()
         }
+        .sheet(item: $reportTarget) { target in
+            ReportSheet(target: target, offersBlock: false)
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
@@ -101,13 +145,14 @@ struct BlockedAccountsView: View {
     }
 
     private func load() async {
-        isLoading = true
-        defer { isLoading = false }
+        loadError = nil
         do {
             blocked = try await SafetyService.blocked()
+            hasLoaded = true
         } catch {
             // Superseded load (cancelled) yields nil: leave any message as is.
-            if let message = LoadErrorMessage.forLoad(error) { errorMessage = message }
+            guard let message = LoadErrorMessage.forLoad(error) else { return }
+            if blocked.isEmpty { loadError = message } else { errorMessage = message }
         }
     }
 

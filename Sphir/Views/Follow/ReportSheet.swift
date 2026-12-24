@@ -11,6 +11,8 @@ struct ReportSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let target: ReportTarget
+    /// false when there is no profile to block from: the person is already blocked, or not found.
+    var offersBlock = true
 
     @State private var selectedReason: ReportReason?
     @State private var details = ""
@@ -186,7 +188,9 @@ struct ReportSheet: View {
                     .foregroundColor(SphirColor.textPrimary)
                     .multilineTextAlignment(.center)
 
-                Text("We review every report. You can also block this person from their profile.")
+                Text(offersBlock
+                     ? "We review every report. You can also block this person from their profile."
+                     : "We review every report.")
                     .font(SphirFont.body(14))
                     .foregroundColor(SphirColor.mutedText)
                     .multilineTextAlignment(.center)

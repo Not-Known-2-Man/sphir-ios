@@ -321,4 +321,14 @@ final class SafetyServiceTests: XCTestCase {
         XCTAssertNil(detail.cards[1].id)
         XCTAssertEqual(detail.cards[1].title, "Without ID")
     }
+
+    // MARK: - Blocked accounts screen
+
+    @MainActor
+    func testBlockedAccountsSaysEmptyOnlyAfterALoadThatWorked() {
+        XCTAssertEqual(BlockedAccountsView.content(isEmpty: true, hasLoaded: false, loadError: nil), .loading)
+        XCTAssertEqual(BlockedAccountsView.content(isEmpty: true, hasLoaded: false, loadError: "Offline"), .failed("Offline"))
+        XCTAssertEqual(BlockedAccountsView.content(isEmpty: true, hasLoaded: true, loadError: nil), .empty)
+        XCTAssertEqual(BlockedAccountsView.content(isEmpty: false, hasLoaded: true, loadError: nil), .list)
+    }
 }

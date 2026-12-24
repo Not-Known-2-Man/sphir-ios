@@ -36,21 +36,24 @@ struct UserProfileView: View {
             DetailTopBar(title: "Profile", backIdentifier: "userProfileBackButton", onBack: {
                 dismiss()
             }) {
-                if canModerateProfile, let profile {
+                // Someone who blocked the user is "not found", and can still be reported.
+                if canModerateProfile || (notFound && !session.isGuest) {
                     TopBarMenu {
                         Button {
-                            reportTarget = .profile(username: profile.username)
+                            reportTarget = .profile(username: profile?.username ?? username)
                         } label: {
                             Label("Report", systemImage: "flag")
                         }
                         .accessibilityIdentifier("profileReportButton")
 
-                        Button(role: .destructive) {
-                            showBlockConfirm = true
-                        } label: {
-                            Label("Block", systemImage: "hand.raised.slash")
+                        if profile != nil {
+                            Button(role: .destructive) {
+                                showBlockConfirm = true
+                            } label: {
+                                Label("Block", systemImage: "hand.raised.slash")
+                            }
+                            .accessibilityIdentifier("profileBlockButton")
                         }
-                        .accessibilityIdentifier("profileBlockButton")
                     }
                     .accessibilityIdentifier("profileMoreMenu")
                 }
@@ -117,7 +120,7 @@ struct UserProfileView: View {
                 .environmentObject(session)
         }
         .sheet(item: $reportTarget) { target in
-            ReportSheet(target: target)
+            ReportSheet(target: target, offersBlock: profile != nil)
         }
         .alert("Block @\(profile?.username ?? username)?", isPresented: $showBlockConfirm) {
             Button("Block", role: .destructive) {

@@ -74,7 +74,8 @@ public collection.
 On the person's profile, tap **•••** and choose **Report** or **Block**. You can also
 report a collection, or a card inside it, from its own **•••**. We review every report.
 Blocking means you stop following each other and no longer see each other in Sphir;
-they are not told. To undo it, open **Settings** > **Blocked accounts**.
+they are not told. To undo it, open **Settings** > **Blocked accounts**. You can also
+report the person there, with the flag.
 
 **I forgot my password.**
 Write to us from the email address of your account and we will help you get back in.
