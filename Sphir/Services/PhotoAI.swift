@@ -2,9 +2,9 @@
 //  PhotoAI.swift
 //  Sphir
 //
-//  Fills a photo or screenshot card with AI. With the user's permission Claude looks
-//  at the photo; without it only the text read on the device is sent. Offline, the
-//  card keeps that text.
+//  Fills a photo or screenshot card with AI, only as far as the user allowed it
+//  (AIConsent): the photo, just the text read on the device, or nothing. Without an
+//  answer the card keeps that text.
 //
 
 import SwiftUI
