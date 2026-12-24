@@ -280,23 +280,6 @@
         }
       }
     },
-    "Add to collections": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add to collections"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agregar a colecciones"
-          }
-        }
-      }
-    },
     "Added to your collection": {
       "extractionState": "manual",
       "localizations": {
@@ -6138,6 +6121,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Navega y luego toca Compartir → Sphir para guardarlo como clip"
+          }
+        }
+      }
+    },
+    "Change collections": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change collections"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar colecciones"
+          }
+        }
+      }
+    },
+    "Delete collection?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete collection?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar colección?"
+          }
+        }
+      }
+    },
+    "“%@” will be removed. Its cards are kept. This can't be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will be removed. Its cards are kept. This can't be undone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminará “%@”. Sus tarjetas se conservan. Esta acción no se puede deshacer."
+          }
+        }
+      }
+    },
+    "Couldn't change the collections of “%@”. Please try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't change the collections of “%@”. Please try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cambiar las colecciones de “%@”. Inténtalo de nuevo."
           }
         }
       }

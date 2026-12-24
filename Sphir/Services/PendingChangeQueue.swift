@@ -11,6 +11,9 @@ import Foundation
 
 /// What the user changed on a card. The values themselves stay in Core Data.
 struct PendingEdit: Codable, Equatable {
+    /// The card's collections, which the server takes in a request of their own.
+    static let collections = "folderIDsJSON"
+
     /// nil while the card is still being created on the server.
     var serverID: String?
     /// Core Data keys of the changed fields: a sync must not overwrite these.
@@ -82,9 +85,18 @@ final class PendingChangeQueue {
         if changes.edits[id] != nil { changes.edits[id] = nil }
     }
 
+    /// The server has these fields, unless the card was edited again after `revision`.
+    func removeFields(_ fields: Set<String>, from id: UUID, revision: Int) {
+        guard var edit = changes.edits[id], edit.revision == revision else { return }
+        edit.fields.subtract(fields)
+        changes.edits[id] = edit.fields.isEmpty ? nil : edit
+    }
+
     /// Forgets an edit to a card the server does not have: creating the card sends it.
+    /// Not its collections: a card is created in one only.
     func removeUncreatedEdit(_ id: UUID) {
-        if changes.edits[id]?.serverID == nil { removeEdit(id) }
+        guard let edit = changes.edits[id], edit.serverID == nil else { return }
+        removeFields(edit.fields.subtracting([PendingEdit.collections]), from: id, revision: edit.revision)
     }
 
     func addDelete(_ serverID: String) { changes.deletes.insert(serverID) }

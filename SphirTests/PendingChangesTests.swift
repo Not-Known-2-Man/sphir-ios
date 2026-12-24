@@ -30,6 +30,10 @@ struct PendingChangesTests {
         var folders: [String: String] = [:]
         var defaultFolder: String?
         var folderDeleteStatus: Int?
+        /// Every `folder_ids` body received, in order.
+        var folderPuts: [[String]] = []
+        var duringFolderPut: (() async -> Void)?
+        var foldersCreated = 0
         var duringFolderList: (() async -> Void)?
         /// Card ids a list misses once, like a page shift while reading several pages.
         var skippedOnce: Set<String> = []
@@ -78,6 +82,27 @@ struct PendingChangesTests {
             guard folders.removeValue(forKey: id) != nil else { throw NetworkError.server(status: 404, body: nil) }
         }
 
+        func createFolder(_ name: String) throws -> Collection {
+            try connected()
+            foldersCreated += 1
+            let id = "NF\(foldersCreated)"
+            folders[id] = name
+            return Collection(name: name, cardCount: 0, serverID: id)
+        }
+
+        /// Like the API: unknown folders are refused, none means the default one.
+        func setFolders(_ id: String, _ folderIDs: [String]) async throws -> BusinessDTO {
+            try connected()
+            let hook = duringFolderPut
+            duringFolderPut = nil
+            await hook?()
+            folderPuts.append(folderIDs)
+            guard folderIDs.allSatisfy({ folders[$0] != nil }) else { throw NetworkError.server(status: 422, body: nil) }
+            guard rows[id] != nil else { throw NetworkError.server(status: 404, body: nil) }
+            rows[id]?.folderIDs = folderIDs.isEmpty ? [defaultFolder].compactMap { $0 } : folderIDs
+            return try JSONDecoder().decode(BusinessDTO.self, from: Data(#"{"id":"\#(id)","title":"t"}"#.utf8))
+        }
+
         func update(_ id: String, _ card: Card, _ change: CardImageChange) async throws {
             updateCalls += 1
             try connected()
@@ -94,11 +119,11 @@ struct PendingChangesTests {
             if change != .unchanged { rows[id]?.image = change == .removed ? nil : card.imageURL }
         }
 
-        func create(_ card: Card) async throws -> Card {
+        func create(_ card: Card, in folder: String?) async throws -> Card {
             try connected()
             created += 1
             let id = "N\(created)"
-            rows[id] = Row(title: card.title, website: card.content, isPrivate: card.isPrivate)
+            rows[id] = Row(title: card.title, website: card.content, isPrivate: card.isPrivate, folderIDs: [folder].compactMap { $0 })
             let hook = duringCreate
             duringCreate = nil
             await hook?()
@@ -134,7 +159,8 @@ struct PendingChangesTests {
         AppStore(
             context: persistence.container.viewContext,
             seedIfEmpty: false,
-            createCard: { card, _ in try await server.create(card) },
+            createFolder: { name, _, _ in try server.createFolder(name) },
+            createCard: { try await server.create($0, in: $1) },
             hasCredentials: { true },
             fetchFolders: { try await server.listFolders() },
             fetchCards: { try await server.list() },
@@ -142,6 +168,7 @@ struct PendingChangesTests {
             updateCardImageAPI: { try await server.update($0, $1, $2) },
             deleteCardAPI: { try await server.delete($0) },
             deleteFolderAPI: { try server.deleteFolder($0) },
+            setFoldersAPI: { try await server.setFolders($0, $1) },
             pendingChanges: PendingChangeQueue(defaults: defaults)
         )
     }
@@ -452,6 +479,162 @@ struct PendingChangesTests {
         await store.syncCards()
         #expect(store.cards.count == 1)
         #expect(server.rows.count == 1)
+    }
+
+    // MARK: - Changing a card's collections (S11)
+
+    /// C1 in Trip, next to Food and the default collection.
+    private func cardInTrip() async throws -> Card {
+        server.folders = ["F0": "Unfiled Cards", "F1": "Trip", "F2": "Food"]
+        server.defaultFolder = "F0"
+        server.rows["C1"] = .init(title: "Card", folderIDs: ["F1"])
+        await store.syncCollections()
+        await store.syncCards()
+        return try #require(store.cards.first)
+    }
+
+    private func collection(_ name: String, in store: AppStore) throws -> Collection {
+        try #require(store.collections.first { $0.name == name })
+    }
+
+    private func move(_ card: Card, to names: String..., in store: AppStore) throws {
+        store.setCardCollections(cardID: card.id, collectionIDs: try names.map { try collection($0, in: store).id })
+    }
+
+    private func names(in name: String, of store: AppStore) throws -> [String] {
+        store.cards(in: try collection(name, in: store).id).map(\.title)
+    }
+
+    @Test func movingACardOfflineSurvivesClosingTheAppAndIsSentLater() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        try move(card, to: "Food", in: store)
+        await settle()
+        #expect(try names(in: "Food", of: store) == ["Card"])
+        #expect(try names(in: "Trip", of: store).isEmpty)
+
+        let reopened = relaunch()
+        server.online = true
+        await reopened.syncCollections()
+        await reopened.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F2"])
+        #expect(server.updateCalls == 0, "the card itself did not change")
+        #expect(try names(in: "Food", of: reopened) == ["Card"])
+        #expect(try names(in: "Trip", of: reopened).isEmpty)
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+    }
+
+    @Test func aMoveMadeOnlineIsSentAtOnceWithThePrimaryFirst() async throws {
+        let card = try await cardInTrip()
+        try move(card, to: "Food", "Trip", in: store)
+        #expect(await waitUntil { server.rows["C1"]?.folderIDs == ["F2", "F1"] })
+    }
+
+    @Test func aListDoesNotUndoAMoveThatWasNotSent() async throws {
+        let card = try await cardInTrip()
+        server.duringList = { [self] in
+            server.online = false
+            try? move(card, to: "Food", in: store)
+            await settle()
+        }
+        await store.syncCards()
+        #expect(try names(in: "Food", of: store) == ["Card"])
+        #expect(try names(in: "Trip", of: store).isEmpty)
+    }
+
+    @Test func aCardMovedToACollectionCreatedOfflineGetsThereWhenItExists() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        let created = store.addCollection(name: "New", privacy: .private)
+        store.setCardCollections(cardID: card.id, collectionIDs: [try collection("Food", in: store).id, created.id])
+        await settle()
+        #expect(try names(in: "New", of: store) == ["Card"])
+
+        let reopened = relaunch()
+        server.online = true
+        await reopened.syncCollections()
+        await reopened.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F2", "NF1"])
+        #expect(try names(in: "New", of: reopened) == ["Card"])
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+    }
+
+    @Test func aCardNeverUploadedKeepsAllTheCollectionsItWasGiven() async throws {
+        _ = try await cardInTrip()
+        server.online = false
+        let own = store.addOwnCard(title: "Own", description: "", content: "", tagsText: "",
+                                   collectionID: try collection("Trip", in: store).id)
+        await settle()
+        try move(own, to: "Food", "Trip", in: store)
+        server.online = true
+        await store.syncCards()
+        #expect(await waitUntil { server.rows["N1"]?.folderIDs == ["F2", "F1"] })
+        #expect(server.created == 1)
+    }
+
+    @Test func aCardMovedToACollectionThenDeletedEndsInTheDefaultOne() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        try move(card, to: "Food", in: store)
+        store.deleteCollection(id: try collection("Food", in: store).id)
+        await settle()
+        #expect(try names(in: "Unfiled Cards", of: store) == ["Card"])
+        server.online = true
+        await store.syncCollections()
+        await store.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F0"])
+        #expect(try names(in: "Unfiled Cards", of: store) == ["Card"])
+    }
+
+    @Test func aMoveToACollectionDeletedOnTheWebDoesNotGetStuck() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        try move(card, to: "Food", in: store)
+        await settle()
+        server.folders["F2"] = nil
+        server.online = true
+        await store.syncCollections()
+        await store.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F0"])
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+    }
+
+    @Test func aRefusedMoveIsReportedAndTheServerListWins() async throws {
+        let card = try await cardInTrip()
+        server.folders["F2"] = nil      // deleted on the web, not known here yet
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(defaults.data(forKey: PendingChangeQueue.key) == nil)
+        await store.syncCollections()
+        await store.syncCards()
+        #expect(try names(in: "Trip", of: store) == ["Card"])
+    }
+
+    @Test func aRejectedEditDoesNotHoldBackAMove() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        edit(store) { $0.title = "Bad" }
+        try move(card, to: "Food", in: store)
+        await settle()
+        server.online = true
+        server.updateStatus = 422
+        await store.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F2"])
+        #expect(store.cards.first?.title == "Bad")
+    }
+
+    @Test func aSecondMoveWhileTheFirstIsBeingSentWins() async throws {
+        let card = try await cardInTrip()
+        server.duringFolderPut = { [self] in try? move(card, to: "Unfiled Cards", in: store) }
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { server.folderPuts.count == 2 })
+        #expect(server.rows["C1"]?.folderIDs == ["F0"])
+    }
+
+    @Test func thePrimaryCollectionStaysFirstUnlessItIsRemoved() {
+        let a = UUID(), b = UUID(), c = UUID()
+        #expect(FolderSelection.ordered([a, b, c], primary: b, order: [a, b, c]) == [b, a, c])
+        #expect(FolderSelection.ordered([a, c], primary: b, order: [a, b, c]) == [a, c])
     }
 
     // MARK: - Deletes (S2)

@@ -456,14 +456,30 @@ final class AppStore: ObservableObject {
             }
             // Still being created: the upload sends the edit when it ends.
             guard let serverID = card.serverID ?? edit.serverID else { return true }
+            let fields = edit.fields.subtracting([PendingEdit.collections])
+            let folderServerIDs = edit.fields.contains(PendingEdit.collections) ? serverCollections(of: card) : nil
+            // Only waiting for a new collection: its create sends the edit when it ends.
+            guard folderServerIDs != nil || !fields.isEmpty else { return true }
             do {
-                if edit.fields.contains("imageURL") {
-                    try await updateCardImageAPI(serverID, card, (card.imageURL ?? "").isEmpty ? .removed : .replaced)
-                } else {
-                    try await updateCardAPI(serverID, card)
+                if let folderServerIDs {
+                    do {
+                        _ = try await setFoldersAPI(serverID, folderServerIDs)
+                        markServerWrite(id)
+                    } catch where Self.isRejection(error) && pendingChanges.edits[id]?.revision == edit.revision {
+                        // One of them is gone from the server: the next list has the real ones.
+                        errorMessage = String(localized: "Couldn't change the collections of “\(card.title)”. Please try again.")
+                    }
+                    pendingChanges.removeFields([PendingEdit.collections], from: id, revision: edit.revision)
                 }
-                markServerWrite(id)
-                if pendingChanges.edits[id]?.revision == edit.revision { pendingChanges.removeEdit(id) }
+                if !fields.isEmpty {
+                    if fields.contains("imageURL") {
+                        try await updateCardImageAPI(serverID, card, (card.imageURL ?? "").isEmpty ? .removed : .replaced)
+                    } else {
+                        try await updateCardAPI(serverID, card)
+                    }
+                    markServerWrite(id)
+                    pendingChanges.removeFields(fields, from: id, revision: edit.revision)
+                }
             } catch {
                 // Edited again meanwhile: try once more with the new values.
                 guard let latest = pendingChanges.edits[id], latest.revision != edit.revision else {
@@ -687,11 +703,16 @@ final class AppStore: ObservableObject {
         let request = NSFetchRequest<NSManagedObject>(entityName: "CDCard")
         for card in (try? context.fetch(request)) ?? [] {
             let memberships = decodeTags(card.value(forKey: "folderIDsJSON") as? String)
-            let remaining = memberships.filter { $0 != serverID }
+            let remaining = memberships.filter { $0 != serverID && $0 != id.uuidString }
             guard (card.value(forKey: "collectionID") as? UUID) == id || remaining != memberships else { continue }
             card.setValue(encodeTags(remaining), forKey: "folderIDsJSON")
             if (card.value(forKey: "collectionID") as? UUID) == id {
                 card.setValue(primaryCollectionID(for: remaining) ?? defaultCollection?.id, forKey: "collectionID")
+            }
+            // A move not confirmed by the server is sent again without this collection.
+            if let cardID = card.value(forKey: "id") as? UUID, let edit = pendingChanges.edits[cardID],
+               edit.fields.contains(PendingEdit.collections) {
+                pendingChanges.addEdit(cardID, serverID: edit.serverID, fields: [PendingEdit.collections])
             }
         }
     }
@@ -794,6 +815,7 @@ final class AppStore: ObservableObject {
                 let remote = try await createFolder(name, description, privacy)
                 if let serverID = remote.serverID, let object = cdCollection(id: id) {
                     object.setValue(serverID, forKey: "serverID")
+                    collectionWasCreated(id, serverID: serverID)
                     save()
                     reload()
                     return serverID
@@ -993,23 +1015,37 @@ final class AppStore: ObservableObject {
         reload()
     }
 
-    /// Replace the card's collections on the API (primary first) and keep the
-    /// confirmed list locally. Returns false (state unchanged) when it fails.
-    func setCardCollections(cardID: UUID, folderServerIDs: [String]) async -> Bool {
-        guard KeychainService.hasCredentials,
-              let serverID = cards.first(where: { $0.id == cardID })?.serverID,
-              !folderServerIDs.isEmpty else { return false }
-        do {
-            let dto = try await CardAPIService.setFolders(serverID: serverID, folderIDs: folderServerIDs)
-            let confirmed = dto.folderServerIDs.isEmpty ? folderServerIDs : dto.folderServerIDs
-            applyCardCollections(cardID: cardID, folderServerIDs: confirmed)
-            return true
-        } catch {
-            return false
+    /// Files the card in these collections only (primary first), here at once and
+    /// on the server when it can be reached.
+    func setCardCollections(cardID: UUID, collectionIDs: [UUID]) {
+        let keys = collectionIDs.compactMap { id in
+            cdCollection(id: id).map { $0.value(forKey: "serverID") as? String ?? id.uuidString }
+        }
+        guard !keys.isEmpty, let object = cdCard(id: cardID) else { return }
+        pendingChanges.addEdit(cardID, serverID: object.value(forKey: "serverID") as? String, fields: [PendingEdit.collections])
+        rejectedEdits.remove(cardID)
+        applyCardCollections(cardID: cardID, folderServerIDs: keys)
+        Task { await sendEdit(cardID) }
+    }
+
+    /// The card's collections as the server knows them, without the ones that no longer
+    /// exist (none means the default one). nil while one is still to be created there.
+    private func serverCollections(of card: Card) -> [String]? {
+        guard !card.folderServerIDs.contains(where: { UUID(uuidString: $0).flatMap(cdCollection(id:)) != nil }) else { return nil }
+        return card.folderServerIDs.filter { cdCollection(serverID: $0) != nil }
+    }
+
+    /// The server created a collection: the cards moved to it meanwhile use its id there.
+    private func collectionWasCreated(_ id: UUID, serverID: String) {
+        for card in fetchCards() {
+            let keys = decodeTags(card.value(forKey: "folderIDsJSON") as? String)
+            guard keys.contains(id.uuidString) else { continue }
+            card.setValue(encodeTags(keys.map { $0 == id.uuidString ? serverID : $0 }), forKey: "folderIDsJSON")
+            if let cardID = card.value(forKey: "id") as? UUID { Task { await sendEdit(cardID) } }
         }
     }
 
-    /// Store the card's confirmed collections (primary first) locally, and
+    /// Store the card's collections (primary first) locally, and
     /// point its local primary at the first one known on this device.
     func applyCardCollections(cardID: UUID, folderServerIDs: [String]) {
         guard let object = cdCard(id: cardID) else { return }
@@ -1023,7 +1059,7 @@ final class AppStore: ObservableObject {
     /// this device (the API lists the primary first); nil when none does.
     private func primaryCollectionID(for folderServerIDs: [String]) -> UUID? {
         folderServerIDs.lazy
-            .compactMap { self.cdCollection(serverID: $0)?.value(forKey: "id") as? UUID }
+            .compactMap { (self.cdCollection(serverID: $0) ?? UUID(uuidString: $0).flatMap(self.cdCollection(id:)))?.value(forKey: "id") as? UUID }
             .first
     }
 
@@ -1238,7 +1274,7 @@ final class AppStore: ObservableObject {
                     existingObject.setValue(value, forKey: key)
                 }
 
-                existingObject.setValue(place.collectionID, forKey: "collectionID")
+                if !edited.contains(PendingEdit.collections) { existingObject.setValue(place.collectionID, forKey: "collectionID") }
                 existingObject.setValue(SyncStatus.synced.rawValue, forKey: "syncStatus")
             } else {
                 // Create new local card

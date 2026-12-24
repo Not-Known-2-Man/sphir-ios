@@ -108,9 +108,10 @@ struct Card: Identifiable, Hashable {
     }
 
     /// True when the card is filed in the collection: as its primary (local id)
-    /// or as one of its extra collections (server id), matching web parity.
+    /// or as one of its extra collections (server id, or local id while the server
+    /// does not have the collection), matching web parity.
     func isIn(collectionID id: UUID, serverID folderID: String?) -> Bool {
-        if collectionID == id { return true }
+        if collectionID == id || folderServerIDs.contains(id.uuidString) { return true }
         guard let folderID, !folderID.isEmpty else { return false }
         return folderServerIDs.contains(folderID)
     }

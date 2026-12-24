@@ -285,6 +285,25 @@ final class SphirUITests: XCTestCase {
     }
 
     @MainActor
+    func testDeleteCollectionFromItsMenu() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST"]
+        app.launch()
+        app.showCollectionsTab()
+
+        XCTAssertTrue(app.staticTexts["Reading List"].waitForExistence(timeout: 8))
+        let menus = app.buttons.matching(identifier: "collectionActionsMenu")
+        let before = menus.count
+        menus.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "Delete")).firstMatch.tap()
+        let alert = app.alerts["Delete collection?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(menus.count, before - 1)
+    }
+
+    @MainActor
     func testEditCardViaContextMenu() throws {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST"]

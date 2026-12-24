@@ -17,7 +17,7 @@ enum CoverSource: Equatable {
 
 struct CardDetailView: View {
     /// The card as navigated to; `card` below is its live version (price and
-    /// collections change after a sync or "Add to collections").
+    /// collections change after a sync or "Change collections").
     private let navigated: Card
 
     @EnvironmentObject private var appStore: AppStore
@@ -33,11 +33,6 @@ struct CardDetailView: View {
     init(card: Card) { navigated = card }
 
     private var card: Card { appStore.cards.first { $0.id == navigated.id } ?? navigated }
-
-    /// Only a card that exists on the API can be filed in more collections.
-    private var canAddToCollections: Bool {
-        KeychainService.hasCredentials && card.serverID != nil
-    }
 
     /// The card's web URL, checking every field that might hold one.
     /// (There is no `metadata.sourceURL` on `Card`; the link lives in
@@ -114,7 +109,7 @@ struct CardDetailView: View {
                         tagCloud
                     }
 
-                    if canAddToCollections { addToCollectionsButton }
+                    if KeychainService.hasCredentials { changeCollectionsButton }
 
                     if KeychainService.hasCredentials, let serverID = card.serverID, !serverID.isEmpty {
                         RelatedSectionView(
@@ -161,13 +156,13 @@ struct CardDetailView: View {
         .shareFlow(shareCoordinator)
     }
 
-    private var addToCollectionsButton: some View {
+    private var changeCollectionsButton: some View {
         Button {
             showCollections = true
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "rectangle.stack.badge.plus")
-                Text("Add to collections")
+                Text("Change collections")
             }
             .font(SphirFont.body(16, weight: .semibold))
             .foregroundColor(SphirColor.taupe)
