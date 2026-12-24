@@ -38,6 +38,7 @@ struct SettingsView: View {
                         }
                         syncStatusCard
                         aboutSection
+                        legalSection
 
                         #if DEBUG
                         resetOnboardingButton
@@ -261,6 +262,37 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
+        .background(card)
+    }
+
+    // MARK: - Legal
+
+    private var legalSection: some View {
+        VStack(spacing: 0) {
+            Link(destination: LegalLinks.privacy) {
+                settingsNavRow(icon: "hand.raised", title: "Privacy Policy")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsPrivacyLink")
+
+            Divider()
+                .background(SphirColor.border)
+
+            Link(destination: LegalLinks.terms) {
+                settingsNavRow(icon: "doc.text", title: "Terms of Use")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsTermsLink")
+
+            Divider()
+                .background(SphirColor.border)
+
+            Link(destination: LegalLinks.support) {
+                settingsNavRow(icon: "questionmark.circle", title: "Support")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsSupportLink")
+        }
         .background(card)
     }
 

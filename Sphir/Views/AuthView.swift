@@ -52,10 +52,12 @@ struct AuthView: View {
 
                     submitButton
 
-                    if !isSignUp {
+                    if isSignUp {
+                        legalAcceptance
+                    } else {
                         guestButton
 
-                        Button("Forgot password?") { /* mock: no-op */ }
+                        Link("Forgot password?", destination: LegalLinks.support)
                             .font(SphirFont.body(13))
                             .foregroundColor(SphirColor.taupe)
                             .accessibilityIdentifier("forgotPasswordButton")
@@ -224,6 +226,33 @@ struct AuthView: View {
         .buttonStyle(.plain)
         .disabled(isGuestLoading || isSubmitting)
         .accessibilityIdentifier("continueAsGuestButton")
+    }
+
+    private var legalAcceptance: some View {
+        VStack(spacing: 4) {
+            Text("By creating an account you accept the")
+                .font(SphirFont.body(12))
+                .foregroundColor(SphirColor.mutedText)
+            HStack(spacing: 4) {
+                Link("Terms of Use", destination: LegalLinks.terms)
+                    .font(SphirFont.body(12, weight: .semibold))
+                    .foregroundColor(SphirColor.taupe)
+                    .accessibilityIdentifier("authTermsLink")
+                Text("and the")
+                    .font(SphirFont.body(12))
+                    .foregroundColor(SphirColor.mutedText)
+                HStack(spacing: 0) {
+                    Link("Privacy Policy", destination: LegalLinks.privacy)
+                        .font(SphirFont.body(12, weight: .semibold))
+                        .foregroundColor(SphirColor.taupe)
+                        .accessibilityIdentifier("authPrivacyLink")
+                    Text(verbatim: ".")
+                        .font(SphirFont.body(12))
+                        .foregroundColor(SphirColor.mutedText)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
     }
 
     private var toggleRow: some View {
