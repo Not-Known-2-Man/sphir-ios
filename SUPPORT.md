@@ -33,7 +33,7 @@ the photos and screenshots you add to cards. Deleting the app does not delete
 your account or the data in it.
 
 **How do I delete my account and data?**
-Open **Settings** in the app and tap **Delete Account**. It permanently deletes
+Open **Settings** in the app or on the website and choose **Delete Account**. It permanently deletes
 your account, collections, and cards.
 
 **Does Sphir need an account or internet?**
@@ -45,7 +45,7 @@ finding people need internet.
 
 **What does Sphir send to the AI?**
 Sphir uses Claude, an AI by Anthropic, to suggest a title, description, type, and
-collection. The app asks you before the first time; if you choose **No AI**, nothing
+collection. The app and the website ask you before the first time; if you choose **No AI**, nothing
 is sent. If you allow it, Sphir sends the address and text of your links, your photos
 and screenshots, and the names of your collections. In **Settings** you can turn off
 **Use AI to fill in cards**, or only **Send photos too** so just the text found in
