@@ -180,4 +180,35 @@ struct PhotoAITests {
         }
         #expect(ImageCompression.jpegForUpload(picture) == ImageCompression.jpegForUpload(picture))
     }
+
+    @Test @MainActor func anOldFailureAfterForgetDoesNotClearTheNewerRequest() async throws {
+        var sent = 0
+        var continuations: [CheckedContinuation<ScreenshotAIResponse, Error>] = []
+        let recognizer = PhotoRecognizer { _ in
+            sent += 1
+            return try await withCheckedThrowingContinuation { continuations.append($0) }
+        }
+        let photo = Data([9, 8, 7])
+
+        let requestA = Task { try? await recognizer.answer(photo) }
+        while continuations.count < 1 { await Task.yield() }
+
+        recognizer.forget()
+
+        let requestB = Task { try await recognizer.answer(photo) }
+        while continuations.count < 2 { await Task.yield() }
+
+        continuations[0].resume(throwing: Offline())
+        _ = await requestA.value
+
+        let thirdCaller = Task { try await recognizer.answer(photo) }
+        try await Task.sleep(for: .milliseconds(20))
+
+        #expect(sent == 2)
+        // A wrong extra request must fail the test, not leave it waiting.
+        continuations.dropFirst(2).forEach { $0.resume(throwing: Offline()) }
+        continuations[1].resume(returning: .init(ai: true, title: "From B"))
+        #expect(try await requestB.value.title == "From B")
+        #expect((try? await thirdCaller.value.title) == "From B")
+    }
 }

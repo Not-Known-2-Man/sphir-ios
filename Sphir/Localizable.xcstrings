@@ -960,6 +960,23 @@
         }
       }
     },
+    "Couldn't create the collection “%@”. It stays on this iPhone and Sphir will try again. You can also delete it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't create the collection “%@”. It stays on this iPhone and Sphir will try again. You can also delete it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo crear la colección “%@”. Se queda en este iPhone y Sphir lo intentará de nuevo. También puedes eliminarla."
+          }
+        }
+      }
+    },
     "Couldn't reach Sphir. Check your connection.": {
       "extractionState": "manual",
       "localizations": {

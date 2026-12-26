@@ -66,8 +66,8 @@ struct CollectionCardView: View {
 
     @ViewBuilder
     private var coverContent: some View {
-        // The mosaic shows three covers; with fewer, only the first is shown.
-        if covers.isEmpty || failedCovers.count >= (covers.count >= 3 ? 3 : 1) {
+        // The mosaic shows three covers; with fewer, the first one that has not failed.
+        if covers.isEmpty || (covers.count >= 3 ? failedCovers.count >= 3 : CollectionCover.visibleIndex(count: covers.count, failed: failedCovers) == nil) {
             // No image, or none of them loaded: one centered Sphir mark.
             emptyCover()
         } else if covers.count >= 3 {
@@ -95,8 +95,10 @@ struct CollectionCardView: View {
                     .frame(width: rightWidth, height: proxy.size.height)
                 }
             }
-        } else {
-            coverPiece(at: 0)
+        } else if let index = CollectionCover.visibleIndex(count: covers.count, failed: failedCovers) {
+            // Identity ensures SwiftUI creates a fresh view when falling back to the next cover.
+            coverPiece(at: index)
+                .id(index)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
         }

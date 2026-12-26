@@ -80,6 +80,8 @@ final class AppStore: ObservableObject {
     /// Edits the server rejected for what they say. Not sent again until the user edits the
     /// card or opens the app again.
     private var rejectedEdits: Set<UUID> = []
+    /// Collections whose create failure was already shown, cleared on resetLocalData().
+    private var reportedFolderCreateErrors: Set<UUID> = []
     /// When each card last reached the server, on a counter: a list requested before
     /// that is older than the card and must not overwrite or delete it.
     private var serverWriteCount = 0
@@ -465,9 +467,13 @@ final class AppStore: ObservableObject {
                     do {
                         _ = try await setFoldersAPI(serverID, folderServerIDs)
                         markServerWrite(id)
+                        pendingChanges.setPreviousFolderIDs(folderServerIDs, for: id)
                     } catch where Self.isRejection(error) && pendingChanges.edits[id]?.revision == edit.revision {
-                        // One of them is gone from the server: the next list has the real ones.
+                        // One of them is gone from the server: go back to the server's collections.
                         errorMessage = String(localized: "Couldn't change the collections of “\(card.title)”. Please try again.")
+                        if let previous = edit.previousFolderIDs {
+                            revertCardCollections(cardID: id, to: previous)
+                        }
                     }
                     pendingChanges.removeFields([PendingEdit.collections], from: id, revision: edit.revision)
                 }
@@ -678,6 +684,7 @@ final class AppStore: ObservableObject {
         pendingPhotos.removeAll()
         pendingChanges.removeAll()
         rejectedEdits.removeAll()
+        reportedFolderCreateErrors.removeAll()
         lastServerWrite.removeAll()
         lastServerDelete.removeAll()
         lastServerFolderDelete.removeAll()
@@ -809,6 +816,7 @@ final class AppStore: ObservableObject {
     /// `pendingFolderCreates` until it ends (success or failure).
     @discardableResult
     private func startFolderCreate(id: UUID, name: String, description: String, privacy: String) -> Task<String?, Never> {
+        let generation = resetGeneration
         let task = Task { () -> String? in
             defer { pendingFolderCreates[id] = nil }
             do {
@@ -824,6 +832,11 @@ final class AppStore: ObservableObject {
                     // The collection was deleted while the create was in flight:
                     // remove the folder just created so it is not orphaned.
                     if hasCredentials() { await deleteOrphanFolder(serverID) }
+                }
+            } catch NetworkError.server(let status, _) where ![401, 408, 429].contains(status) {
+                if generation == resetGeneration, cdCollection(id: id) != nil,
+                   reportedFolderCreateErrors.insert(id).inserted {
+                    errorMessage = String(localized: "Couldn't create the collection “\(name)”. It stays on this iPhone and Sphir will try again. You can also delete it.")
                 }
             } catch {
                 // Stays local; a later sync/retry will reconcile it.
@@ -1022,10 +1035,26 @@ final class AppStore: ObservableObject {
             cdCollection(id: id).map { $0.value(forKey: "serverID") as? String ?? id.uuidString }
         }
         guard !keys.isEmpty, let object = cdCard(id: cardID) else { return }
-        pendingChanges.addEdit(cardID, serverID: object.value(forKey: "serverID") as? String, fields: [PendingEdit.collections])
+        let serverID = object.value(forKey: "serverID") as? String
+        let current = decodeTags(object.value(forKey: "folderIDsJSON") as? String)
+        pendingChanges.addEdit(cardID, serverID: serverID, fields: [PendingEdit.collections], previousFolderIDs: current)
         rejectedEdits.remove(cardID)
         applyCardCollections(cardID: cardID, folderServerIDs: keys)
         Task { await sendEdit(cardID) }
+    }
+
+    private func revertCardCollections(cardID: UUID, to previous: [String]) {
+        let remaining = previous.filter { cdCollection(serverID: $0) != nil }
+        if !remaining.isEmpty {
+            applyCardCollections(cardID: cardID, folderServerIDs: remaining)
+        } else if let defaultServerID = defaultCollection?.serverID {
+            applyCardCollections(cardID: cardID, folderServerIDs: [defaultServerID])
+        } else if let object = cdCard(id: cardID) {
+            object.setValue(encodeTags([]), forKey: "folderIDsJSON")
+            object.setValue(defaultCollection?.id, forKey: "collectionID")
+            save()
+            reload()
+        }
     }
 
     /// The card's collections as the server knows them, without the ones that no longer
