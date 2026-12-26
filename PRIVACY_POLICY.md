@@ -1,6 +1,6 @@
 # Sphir — Privacy Policy
 
-_Last updated: December 24, 2026_
+_Last updated: December 26, 2026_
 
 Sphir is designed to be private by default. This policy explains what the app
 and the Sphir website do and do not do with your information.
@@ -70,8 +70,8 @@ in. It never uploads the rest of your photo library.
 
 ## AI features
 Sphir uses Claude, an AI service by Anthropic, to suggest a title, description,
-type and collection for your cards. The iPhone app asks before it uses AI for the
-first time. If you choose "No AI", the app sends nothing to it, and you can change
+type and collection for your cards. The iPhone app and the website ask before they use
+AI for the first time. If you choose "No AI", nothing is sent to it, and you can change
 your answer in Settings at any time. When AI is on, Sphir sends Anthropic:
 - **Links:** the page's address and text.
 - **Photos and screenshots (iPhone app):** the image and the text found in it. In
@@ -89,8 +89,8 @@ or tracking in Sphir.
 
 ## Deleting your data
 You can delete cards and collections at any time in the app or on the website.
-To delete your account and all its data, open Settings in the iPhone app and tap
-**Delete Account**, or write to us at the address below.
+To delete your account and all its data, open Settings in the iPhone app or on the
+website and choose **Delete Account**, or write to us at the address below.
 
 ## Children's privacy
 Sphir is not directed at children and we do not knowingly collect data from
