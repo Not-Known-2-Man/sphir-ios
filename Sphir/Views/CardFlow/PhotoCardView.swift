@@ -218,9 +218,12 @@ struct PhotoCardView: View {
         guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { isAILoading = false }
-        let answer = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, consent: consent
-        )
+        let answer = await PhotoAI.answer(onSlow: {
+            isAILoading = false
+            aiMissed = true
+        }) {
+            await PhotoAI.answer(imageData: imageData, ocrText: request.ocrText, consent: consent)
+        }
         guard !Task.isCancelled else { return }   // saved meanwhile: the card gets the answer
         guard var response = answer else {
             aiMissed = PhotoAI.hasSomethingToSend(imageData: imageData, ocrText: request.ocrText, consent: consent)

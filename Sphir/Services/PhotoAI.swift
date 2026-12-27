@@ -35,6 +35,26 @@ enum PhotoAI {
         return response
     }
 
+    /// How long the form shows it is waiting. The server gives the AI 15 seconds; a stalled
+    /// connection can take minutes to fail.
+    static let patience: Duration = .seconds(20)
+
+    /// Calls `onSlow` when `work` takes longer than `patience`. The work goes on: a late
+    /// answer is still returned.
+    @MainActor
+    static func answer(
+        patience: Duration = patience,
+        onSlow: @escaping @MainActor () -> Void,
+        _ work: () async -> ScreenshotAIResponse?
+    ) async -> ScreenshotAIResponse? {
+        let timer = Task { @MainActor in
+            guard (try? await Task.sleep(for: patience)) != nil, !Task.isCancelled else { return }
+            onSlow()
+        }
+        defer { timer.cancel() }
+        return await work()
+    }
+
     /// Title and details of a photo card before any AI: the text found in the photo,
     /// if any, followed by the photo's own data (date, camera).
     static func photoDraft(ocrText: String, defaultTitle: String, metadata: String) -> (title: String, content: String) {

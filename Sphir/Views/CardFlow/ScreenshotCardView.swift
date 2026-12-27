@@ -207,9 +207,13 @@ struct ScreenshotCardView: View {
         guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { if aiRequestID == request.id { isAILoading = false } }
-        let response = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, consent: consent
-        )
+        let response = await PhotoAI.answer(onSlow: {
+            guard aiRequestID == request.id else { return }
+            isAILoading = false
+            aiMissed = true
+        }) {
+            await PhotoAI.answer(imageData: imageData, ocrText: request.ocrText, consent: consent)
+        }
         // No answer keeps the OCR result; another screenshot picked meanwhile makes it stale.
         guard aiRequestID == request.id else { return }
         guard let response else {

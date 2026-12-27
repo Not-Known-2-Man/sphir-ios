@@ -76,6 +76,25 @@ struct PhotoAITests {
         #expect(!asked(.off, ocr: "label", image: photo))
     }
 
+    /// A stalled connection must not leave the form "reading" for minutes.
+    @Test func aSlowAnswerIsReportedAndStillUsed() async {
+        var slow = 0
+        let late = await PhotoAI.answer(patience: .milliseconds(20), onSlow: { slow += 1 }) {
+            // Waits for the report itself, not a fixed time: the main actor may be busy.
+            for _ in 0..<1000 where slow == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+            return ScreenshotAIResponse(ai: true, title: "Late")
+        }
+        #expect(slow == 1)
+        #expect(late?.title == "Late")
+    }
+
+    @Test func aQuickAnswerIsNotReportedAsSlow() async {
+        var slow = 0
+        _ = await PhotoAI.answer(patience: .milliseconds(200), onSlow: { slow += 1 }) { nil }
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(slow == 0)
+    }
+
     @Test func photoDraftUsesTheTextFoundAndKeepsThePhotoData() {
         let withText = PhotoAI.photoDraft(ocrText: "Meta Quest 3S\n$7,679\n", defaultTitle: "Photo", metadata: "Camera: Apple iPhone 13")
         #expect(withText.title == "Meta Quest 3S")
