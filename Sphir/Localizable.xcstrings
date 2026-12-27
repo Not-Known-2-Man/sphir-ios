@@ -3646,6 +3646,23 @@
         }
       }
     },
+    "Sphir AI didn’t answer · check the title and text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir AI didn’t answer · check the title and text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sphir AI no respondió · revisa el título y el texto"
+          }
+        }
+      }
+    },
     "Sphir AI is reading...": {
       "extractionState": "manual",
       "localizations": {

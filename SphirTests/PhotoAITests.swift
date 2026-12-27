@@ -64,6 +64,18 @@ struct PhotoAITests {
         #expect(answer == nil)
     }
 
+    /// Without an answer the form says so, but only when there was something to ask.
+    @Test func aMissingAnswerIsOnlyReportedWhenTheAIWasAsked() {
+        func asked(_ consent: AIConsent, ocr: String = "", image: Data? = nil) -> Bool {
+            PhotoAI.hasSomethingToSend(imageData: image, ocrText: ocr, consent: consent)
+        }
+        #expect(asked(.all, image: photo))
+        #expect(asked(.all, ocr: "label"))
+        #expect(asked(.textOnly, ocr: "label", image: photo))
+        #expect(!asked(.textOnly, ocr: " \n", image: photo))
+        #expect(!asked(.off, ocr: "label", image: photo))
+    }
+
     @Test func photoDraftUsesTheTextFoundAndKeepsThePhotoData() {
         let withText = PhotoAI.photoDraft(ocrText: "Meta Quest 3S\n$7,679\n", defaultTitle: "Photo", metadata: "Camera: Apple iPhone 13")
         #expect(withText.title == "Meta Quest 3S")

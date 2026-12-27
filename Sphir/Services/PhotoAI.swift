@@ -10,6 +10,13 @@
 import SwiftUI
 
 enum PhotoAI {
+    /// Whether `answer` has anything to ask, so a missing answer means the AI failed.
+    static func hasSomethingToSend(imageData: Data?, ocrText: String, consent: AIConsent) -> Bool {
+        guard consent.allowsAI else { return false }
+        return (consent.allowsPhotos && imageData != nil)
+            || !ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The AI's answer, or nil when there is nothing to send or no answer arrived.
     static func answer(
         imageData: Data?,
@@ -90,10 +97,11 @@ private struct CardFromImageRequest: Encodable {
     let data: String
 }
 
-/// "Sphir AI is reading..." while waiting, then "Filled by AI".
+/// "Sphir AI is reading..." while waiting, then "Filled by AI", or that no answer arrived.
 struct PhotoAIStatus: View {
     let isLoading: Bool
     let isFilled: Bool
+    let isMissed: Bool
 
     var body: some View {
         if isLoading {
@@ -107,6 +115,10 @@ struct PhotoAIStatus: View {
             }
         } else if isFilled {
             Label("Filled by AI · edit anything", systemImage: "sparkles")
+                .font(SphirFont.body(11, weight: .medium))
+                .foregroundColor(SphirColor.mutedText)
+        } else if isMissed {
+            Label("Sphir AI didn’t answer · check the title and text", systemImage: "exclamationmark.circle")
                 .font(SphirFont.body(11, weight: .medium))
                 .foregroundColor(SphirColor.mutedText)
         }
