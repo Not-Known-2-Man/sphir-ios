@@ -10,6 +10,13 @@
 import SwiftUI
 
 enum PhotoAI {
+    /// Whether `answer` has anything to ask, so a missing answer means the AI failed.
+    static func hasSomethingToSend(imageData: Data?, ocrText: String, consent: AIConsent) -> Bool {
+        guard consent.allowsAI else { return false }
+        return (consent.allowsPhotos && imageData != nil)
+            || !ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The AI's answer, or nil when there is nothing to send or no answer arrived.
     static func answer(
         imageData: Data?,
@@ -26,6 +33,26 @@ enum PhotoAI {
         guard !ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let response = try? await fromText(ocrText), response.ai else { return nil }
         return response
+    }
+
+    /// How long the form shows it is waiting. The server gives the AI 15 seconds; a stalled
+    /// connection can take minutes to fail.
+    static let patience: Duration = .seconds(20)
+
+    /// Calls `onSlow` when `work` takes longer than `patience`. The work goes on: a late
+    /// answer is still returned.
+    @MainActor
+    static func answer(
+        patience: Duration = patience,
+        onSlow: @escaping @MainActor () -> Void,
+        _ work: () async -> ScreenshotAIResponse?
+    ) async -> ScreenshotAIResponse? {
+        let timer = Task { @MainActor in
+            guard (try? await Task.sleep(for: patience)) != nil, !Task.isCancelled else { return }
+            onSlow()
+        }
+        defer { timer.cancel() }
+        return await work()
     }
 
     /// Title and details of a photo card before any AI: the text found in the photo,
@@ -90,10 +117,11 @@ private struct CardFromImageRequest: Encodable {
     let data: String
 }
 
-/// "Sphir AI is reading..." while waiting, then "Filled by AI".
+/// "Sphir AI is reading..." while waiting, then "Filled by AI", or that no answer arrived.
 struct PhotoAIStatus: View {
     let isLoading: Bool
     let isFilled: Bool
+    let isMissed: Bool
 
     var body: some View {
         if isLoading {
@@ -107,6 +135,10 @@ struct PhotoAIStatus: View {
             }
         } else if isFilled {
             Label("Filled by AI · edit anything", systemImage: "sparkles")
+                .font(SphirFont.body(11, weight: .medium))
+                .foregroundColor(SphirColor.mutedText)
+        } else if isMissed {
+            Label("Sphir AI didn’t answer · check the title and text", systemImage: "exclamationmark.circle")
                 .font(SphirFont.body(11, weight: .medium))
                 .foregroundColor(SphirColor.mutedText)
         }

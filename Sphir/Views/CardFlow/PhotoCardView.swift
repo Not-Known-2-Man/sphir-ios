@@ -33,6 +33,8 @@ struct PhotoCardView: View {
     @State private var draft: PendingPhoto?
     @State private var recognition: Task<Void, Never>?
     @State private var showAILabel = false
+    /// The AI was asked and gave no useful answer.
+    @State private var aiMissed = false
     /// Waiting for the user to answer the AI question.
     @State private var pendingAI: AIRequest?
     @AppStorage(AIConsent.key, store: AIConsent.store) private var aiConsent: AIConsent?
@@ -73,7 +75,7 @@ struct PhotoCardView: View {
                                     }
                                 }
                             }
-                            PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
+                            PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel, isMissed: aiMissed)
                             formField(label: "Title") {
                                 TextField("Card title", text: $title)
                                     .textFieldStyle(.plain)
@@ -172,6 +174,7 @@ struct PhotoCardView: View {
     }
 
     private func fill(from picked: UIImage, metadata: PhotoMetadata) {
+        aiMissed = false
         let details = metadata.summaryLines.joined(separator: "\n")
         content = details
         if let date = metadata.dateTaken {
@@ -215,9 +218,17 @@ struct PhotoCardView: View {
         guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { isAILoading = false }
-        guard var response = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, consent: consent
-        ), !Task.isCancelled else { return }   // saved meanwhile: the card gets the answer
+        let answer = await PhotoAI.answer(onSlow: {
+            isAILoading = false
+            aiMissed = true
+        }) {
+            await PhotoAI.answer(imageData: imageData, ocrText: request.ocrText, consent: consent)
+        }
+        guard !Task.isCancelled else { return }   // saved meanwhile: the card gets the answer
+        guard var response = answer else {
+            aiMissed = PhotoAI.hasSomethingToSend(imageData: imageData, ocrText: request.ocrText, consent: consent)
+            return
+        }
         if !response.description.isEmpty {
             response.description = PhotoAI.joined(response.description, request.details)
         }

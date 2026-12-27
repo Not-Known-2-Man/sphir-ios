@@ -22,6 +22,8 @@ struct ScreenshotCardView: View {
     @State private var isProcessing = false
     @State private var isAILoading = false
     @State private var showAILabel = false
+    /// The AI was asked and gave no useful answer.
+    @State private var aiMissed = false
     /// Identifies the latest screenshot, so a late AI answer for an older one is ignored.
     @State private var aiRequestID = UUID()
     /// What OCR wrote, so a card saved before the AI answered is completed later.
@@ -80,7 +82,7 @@ struct ScreenshotCardView: View {
                                         }
                                     }
                                 }
-                                PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel)
+                                PhotoAIStatus(isLoading: isAILoading, isFilled: showAILabel, isMissed: aiMissed)
                                 formField(label: "Title") {
                                     TextField("Card title", text: $title)
                                         .textFieldStyle(.plain)
@@ -171,6 +173,7 @@ struct ScreenshotCardView: View {
         isCropping = false
         isProcessing = true
         showAILabel = false
+        aiMissed = false
         pendingAI = nil
         let requestID = UUID()
         aiRequestID = requestID
@@ -204,11 +207,19 @@ struct ScreenshotCardView: View {
         guard let consent = aiConsent, consent.allowsAI else { return }
         isAILoading = true
         defer { if aiRequestID == request.id { isAILoading = false } }
-        let response = await PhotoAI.answer(
-            imageData: imageData, ocrText: request.ocrText, consent: consent
-        )
+        let response = await PhotoAI.answer(onSlow: {
+            guard aiRequestID == request.id else { return }
+            isAILoading = false
+            aiMissed = true
+        }) {
+            await PhotoAI.answer(imageData: imageData, ocrText: request.ocrText, consent: consent)
+        }
         // No answer keeps the OCR result; another screenshot picked meanwhile makes it stale.
-        guard let response, aiRequestID == request.id else { return }
+        guard aiRequestID == request.id else { return }
+        guard let response else {
+            aiMissed = PhotoAI.hasSomethingToSend(imageData: imageData, ocrText: request.ocrText, consent: consent)
+            return
+        }
         let merged = ScreenshotAI.merge(
             currentTitle: title,
             currentContent: content,
