@@ -626,6 +626,20 @@ struct PendingChangesTests {
         #expect(try names(in: "Food", of: store).isEmpty)
     }
 
+    @Test func aRefusedMoveOfACardJustCreatedHereRevertsToItsCollection() async throws {
+        let old = try await cardInTrip()
+        store.deleteCard(id: old.id)
+        await settle()
+        let card = store.addOwnCard(title: "Fresh", description: "", content: "", tagsText: "",
+                                    collectionID: try collection("Trip", in: store).id)
+        #expect(await waitUntil { store.cards.first?.serverID != nil })
+        await settle()
+        server.folders["F2"] = nil
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Trip", of: store) == ["Fresh"])
+    }
+
     @Test func aRefusedMoveKeepsPendingTextEdits() async throws {
         let card = try await cardInTrip()
         server.online = false

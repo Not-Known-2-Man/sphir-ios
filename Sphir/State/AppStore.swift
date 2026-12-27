@@ -1036,7 +1036,11 @@ final class AppStore: ObservableObject {
         }
         guard !keys.isEmpty, let object = cdCard(id: cardID) else { return }
         let serverID = object.value(forKey: "serverID") as? String
-        let current = decodeTags(object.value(forKey: "folderIDsJSON") as? String)
+        var current = decodeTags(object.value(forKey: "folderIDsJSON") as? String)
+        if current.isEmpty, let primary = (object.value(forKey: "collectionID") as? UUID).flatMap(cdCollection(id:)) {
+            // A card created here has no list until the next sync: it is in its primary collection.
+            current = [primary.value(forKey: "serverID") as? String].compactMap { $0 }
+        }
         pendingChanges.addEdit(cardID, serverID: serverID, fields: [PendingEdit.collections], previousFolderIDs: current)
         rejectedEdits.remove(cardID)
         applyCardCollections(cardID: cardID, folderServerIDs: keys)
