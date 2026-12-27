@@ -97,9 +97,9 @@ struct CollectionCardView: View {
             }
         } else if let index = CollectionCover.visibleIndex(count: covers.count, failed: failedCovers) {
             // Identity ensures SwiftUI creates a fresh view when falling back to the next cover.
-            coverPiece(at: index)
-                .id(index)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // An overlay takes the size of the tile: a wide image must not widen it.
+            Color.clear
+                .overlay { coverPiece(at: index).id(index) }
                 .clipped()
         }
     }
