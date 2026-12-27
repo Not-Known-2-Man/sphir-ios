@@ -62,4 +62,14 @@ struct CollectionCoverTests {
             .remoteURL(URL(string: "https://example.com/cover.png")!)
         ])
     }
+
+    @Test func visibleIndexPicksFirstNonFailedCover() {
+        #expect(CollectionCover.visibleIndex(count: 0, failed: []) == nil)
+        #expect(CollectionCover.visibleIndex(count: 1, failed: []) == 0)
+        #expect(CollectionCover.visibleIndex(count: 1, failed: [0]) == nil)
+        #expect(CollectionCover.visibleIndex(count: 2, failed: []) == 0)
+        #expect(CollectionCover.visibleIndex(count: 2, failed: [0]) == 1)
+        #expect(CollectionCover.visibleIndex(count: 2, failed: [1]) == 0)
+        #expect(CollectionCover.visibleIndex(count: 2, failed: [0, 1]) == nil)
+    }
 }

@@ -30,6 +30,8 @@ struct PendingChangesTests {
         var folders: [String: String] = [:]
         var defaultFolder: String?
         var folderDeleteStatus: Int?
+        var folderCreateStatus: Int?
+        var duringFolderCreate: (() async -> Void)?
         /// Every `folder_ids` body received, in order.
         var folderPuts: [[String]] = []
         var duringFolderPut: (() async -> Void)?
@@ -82,8 +84,13 @@ struct PendingChangesTests {
             guard folders.removeValue(forKey: id) != nil else { throw NetworkError.server(status: 404, body: nil) }
         }
 
-        func createFolder(_ name: String) throws -> Collection {
+        func createFolder(_ name: String) async throws -> Collection {
             try connected()
+            let hook = duringFolderCreate
+            duringFolderCreate = nil
+            await hook?()
+            try connected()
+            if let folderCreateStatus { throw NetworkError.server(status: folderCreateStatus, body: nil) }
             foldersCreated += 1
             let id = "NF\(foldersCreated)"
             folders[id] = name
@@ -159,7 +166,7 @@ struct PendingChangesTests {
         AppStore(
             context: persistence.container.viewContext,
             seedIfEmpty: false,
-            createFolder: { name, _, _ in try server.createFolder(name) },
+            createFolder: { name, _, _ in try await server.createFolder(name) },
             createCard: { try await server.create($0, in: $1) },
             hasCredentials: { true },
             fetchFolders: { try await server.listFolders() },
@@ -608,6 +615,162 @@ struct PendingChangesTests {
         await store.syncCollections()
         await store.syncCards()
         #expect(try names(in: "Trip", of: store) == ["Card"])
+    }
+
+    @Test func aRefusedMoveRevertsCardAtOnceWithoutWaitingForNextSync() async throws {
+        let card = try await cardInTrip()
+        server.folders["F2"] = nil
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Trip", of: store) == ["Card"])
+        #expect(try names(in: "Food", of: store).isEmpty)
+    }
+
+    @Test func aRefusedMoveOfACardJustCreatedHereRevertsToItsCollection() async throws {
+        let old = try await cardInTrip()
+        store.deleteCard(id: old.id)
+        await settle()
+        let card = store.addOwnCard(title: "Fresh", description: "", content: "", tagsText: "",
+                                    collectionID: try collection("Trip", in: store).id)
+        #expect(await waitUntil { store.cards.first?.serverID != nil })
+        await settle()
+        server.folders["F2"] = nil
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Trip", of: store) == ["Fresh"])
+    }
+
+    @Test func aRefusedMoveKeepsPendingTextEdits() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        edit(store) { $0.title = "Edited" }
+        await settle()
+        server.online = true
+        server.folders["F2"] = nil
+        server.updateStatus = 500
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Trip", of: store) == ["Edited"])
+        server.updateStatus = nil
+        await store.syncCards()
+        #expect(server.rows["C1"]?.title == "Edited")
+    }
+
+    @Test func aRefusedMoveAfterAnEarlierSuccessfulMoveRevertsToTheEarlierMove() async throws {
+        server.folders = ["F0": "Unfiled Cards", "F1": "Trip", "F2": "Food", "F3": "Work"]
+        server.defaultFolder = "F0"
+        server.rows["C1"] = .init(title: "Card", folderIDs: ["F1"])
+        await store.syncCollections()
+        await store.syncCards()
+        let card = try #require(store.cards.first)
+
+        server.duringFolderPut = { [self] in
+            server.folders["F3"] = nil
+            try? move(card, to: "Work", in: store)
+        }
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Food", of: store) == ["Card"])
+        #expect(try names(in: "Trip", of: store).isEmpty)
+    }
+
+    @Test func aNewerMoveMadeWhileARefusedOneWasInFlightIsNotUndone() async throws {
+        let card = try await cardInTrip()
+        server.duringFolderPut = { [self] in try? move(card, to: "Unfiled Cards", in: store) }
+        server.folders["F2"] = nil
+        try move(card, to: "Food", in: store)
+        #expect(await waitUntil { server.folderPuts.count == 2 })
+        await settle()
+        #expect(server.rows["C1"]?.folderIDs == ["F0"])
+        #expect(try names(in: "Unfiled Cards", of: store) == ["Card"])
+    }
+
+    @Test func aRefusedMoveSkipsMissingLocalCollectionsAndFallsBackToDefault() async throws {
+        let card = try await cardInTrip()
+        server.online = false
+        try move(card, to: "Food", in: store)
+        await settle()
+        server.online = true
+        store.deleteCollection(id: try collection("Trip", in: store).id)
+        server.folders["F2"] = nil
+        await store.syncCards()
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(try names(in: "Unfiled Cards", of: store) == ["Card"])
+    }
+
+    @Test func aStoredQueueWithoutPreviousFolderIDsStillDecodes() throws {
+        let id = UUID()
+        let json = #"{"edits":["\#(id.uuidString)",{"serverID":"C1","fields":["folderIDsJSON"],"revision":1}],"deletes":[],"folderDeletes":[]}"#
+        defaults.set(Data(json.utf8), forKey: PendingChangeQueue.key)
+        let queue = PendingChangeQueue(defaults: defaults)
+        #expect(queue.edits[id]?.serverID == "C1")
+        #expect(queue.edits[id]?.fields == [PendingEdit.collections])
+        #expect(queue.edits[id]?.previousFolderIDs == nil)
+    }
+
+    // MARK: - Refused collection create (S2)
+
+    @Test(arguments: [422, 500])
+    func aRefusedCollectionCreateShowsErrorOnceUntilResetAndRetriesLater(status: Int) async throws {
+        let card = try await cardInTrip()
+        server.folderCreateStatus = status
+        let created = store.addCollection(name: "New", privacy: .private)
+        store.setCardCollections(cardID: card.id, collectionIDs: [created.id])
+        #expect(await waitUntil { store.errorMessage != nil })
+        #expect(store.errorMessage == String(localized: "Couldn't create the collection “New”. It stays on this iPhone and Sphir will try again. You can also delete it."))
+
+        store.errorMessage = nil
+        await store.syncCollections()
+        #expect(store.errorMessage == nil)
+
+        server.folderCreateStatus = nil
+        await store.syncCollections()
+        #expect(await waitUntil { server.rows["C1"]?.folderIDs == ["NF1"] })
+    }
+
+    @Test(arguments: [401, 408, 429])
+    func transientFolderCreateErrorsDoNotShowErrorMessage(status: Int) async throws {
+        _ = try await cardInTrip()
+        server.folderCreateStatus = status
+        _ = store.addCollection(name: "New", privacy: .private)
+        await settle()
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func offlineDeletedOrResetFolderCreateDoesNotShowErrorMessage() async throws {
+        _ = try await cardInTrip()
+        server.online = false
+        _ = store.addCollection(name: "Offline", privacy: .private)
+        await settle()
+        #expect(store.errorMessage == nil)
+
+        server.online = true
+        server.folderCreateStatus = 500
+        var createdID: UUID?
+        server.duringFolderCreate = { [self] in
+            if let id = createdID { store.deleteCollection(id: id) }
+        }
+        createdID = store.addCollection(name: "Deleted", privacy: .private).id
+        await settle()
+        #expect(store.errorMessage == nil)
+
+        server.duringFolderCreate = { [self] in store.resetLocalData() }
+        _ = store.addCollection(name: "Reset", privacy: .private)
+        await settle()
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func deletingARefusedCollectionSendsWaitingMoveWithoutIt() async throws {
+        let card = try await cardInTrip()
+        server.folderCreateStatus = 500
+        let created = store.addCollection(name: "New", privacy: .private)
+        store.setCardCollections(cardID: card.id, collectionIDs: [try collection("Food", in: store).id, created.id])
+        #expect(await waitUntil { store.errorMessage != nil })
+
+        store.deleteCollection(id: created.id)
+        await store.syncCollections()
+        await store.syncCards()
+        #expect(server.rows["C1"]?.folderIDs == ["F2"])
     }
 
     @Test func aRejectedEditDoesNotHoldBackAMove() async throws {

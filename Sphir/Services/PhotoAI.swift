@@ -50,21 +50,23 @@ final class PhotoRecognizer {
 
     private let send: (Data) async throws -> ScreenshotAIResponse
     /// The last photo, while its answer is on its way or useful.
-    private var last: (jpeg: Data, answer: Task<ScreenshotAIResponse, Error>)?
+    private var last: (id: UUID, jpeg: Data, answer: Task<ScreenshotAIResponse, Error>)?
 
     init(send: @escaping (Data) async throws -> ScreenshotAIResponse) { self.send = send }
 
     /// A caller that stops waiting does not cancel the request.
     func answer(_ jpeg: Data) async throws -> ScreenshotAIResponse {
         if let last, last.jpeg == jpeg { return try await last.answer.value }
+        let id = UUID()
         let answer = Task {
             var isUseful = false
-            defer { if !isUseful, last?.jpeg == jpeg { last = nil } }
+            // Only clear if this exact request is still the active one (not replaced after forget()).
+            defer { if !isUseful, last?.id == id { last = nil } }
             let response = try await send(jpeg)
             isUseful = response.ai
             return response
         }
-        last = (jpeg, answer)
+        last = (id, jpeg, answer)
         return try await answer.value
     }
 

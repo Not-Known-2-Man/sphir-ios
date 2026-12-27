@@ -16,4 +16,9 @@ enum CollectionCover {
                 .prefix(3)
         )
     }
+
+    /// Index of the first cover that has not failed, or nil when all have failed.
+    static func visibleIndex(count: Int, failed: Set<Int>) -> Int? {
+        (0..<max(0, count)).first { !failed.contains($0) }
+    }
 }

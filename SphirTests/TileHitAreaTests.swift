@@ -66,4 +66,22 @@ struct TileHitAreaTests {
         expectSameHitArea(CardRowView(card: Card(title: "Card", sourceApp: .photos, imageData: Self.tall)),
                           as: CardRowView(card: Card(title: "Card", sourceApp: .photos)))
     }
+
+    // MARK: - A wide cover
+
+    private static let wide = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 60)).pngData { ctx in
+        UIColor.red.setFill()
+        ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 60))
+    }
+
+    /// The width `view` takes when it is given 170 points.
+    private func width(_ view: some View) -> CGFloat {
+        UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 170, height: 800)).width
+    }
+
+    @Test func aWideCoverDoesNotWidenItsTile() {
+        #expect(width(CollectionCardView(collection: Collection(name: "Trip", cardCount: 1), covers: [.localData(Self.wide)])) == 170)
+        #expect(width(CardTileView(card: Card(title: "Card", sourceApp: .photos, imageData: Self.wide))) == 170)
+        #expect(width(CardRowView(card: Card(title: "Card", sourceApp: .photos, imageData: Self.wide))) == 170)
+    }
 }

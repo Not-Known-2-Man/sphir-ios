@@ -20,6 +20,8 @@ struct PendingEdit: Codable, Equatable {
     var fields: Set<String>
     /// Tells an edit made while an earlier one was being sent.
     var revision = 0
+    /// Server ids of the collections the card had before the first unsent move.
+    var previousFolderIDs: [String]?
 }
 
 @MainActor
@@ -73,11 +75,24 @@ final class PendingChangeQueue {
     /// Server ids of the collections to delete.
     var folderDeletes: Set<String> { changes.folderDeletes }
 
-    func addEdit(_ id: UUID, serverID: String?, fields: Set<String>) {
+    func addEdit(_ id: UUID, serverID: String?, fields: Set<String>, previousFolderIDs: [String]? = nil) {
         var edit = changes.edits[id] ?? PendingEdit(fields: [])
         edit.serverID = serverID ?? edit.serverID
+        if fields.contains(PendingEdit.collections),
+           edit.serverID != nil,
+           !edit.fields.contains(PendingEdit.collections),
+           let previousFolderIDs {
+            edit.previousFolderIDs = previousFolderIDs
+        }
         edit.fields.formUnion(fields)
         edit.revision += 1
+        changes.edits[id] = edit
+    }
+
+    /// Updates the remembered collections when a move succeeds while a newer one waits.
+    func setPreviousFolderIDs(_ folderIDs: [String], for id: UUID) {
+        guard var edit = changes.edits[id], edit.fields.contains(PendingEdit.collections) else { return }
+        edit.previousFolderIDs = folderIDs
         changes.edits[id] = edit
     }
 
@@ -89,6 +104,9 @@ final class PendingChangeQueue {
     func removeFields(_ fields: Set<String>, from id: UUID, revision: Int) {
         guard var edit = changes.edits[id], edit.revision == revision else { return }
         edit.fields.subtract(fields)
+        if fields.contains(PendingEdit.collections) {
+            edit.previousFolderIDs = nil
+        }
         changes.edits[id] = edit.fields.isEmpty ? nil : edit
     }
 
